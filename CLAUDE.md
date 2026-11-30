@@ -5,7 +5,9 @@
 운영 도메인: https://meonjongbyeol.vercel.app
 
 > 2026-11-25 리모델링: TFT(롤체) 랭킹·명예의 전당·시즌·주간 리포트·TOP5 알림은 **삭제**됐다.
-> DB 테이블·컬럼(tft_*, hall_of_fame, seasons, tft_matches 등)은 DROP 하지 않고 남아 있으나 코드에서 참조하지 않는다.
+> 레거시 DB 테이블(seasons·hall_of_fame·tft_matches·tft_match_participants·member_rank_history·custom_game_rounds/results/guest_results·
+> tft_patch_notes·tft_patch_note_sync_state·weekly_rank_report_state)과 컬럼(members/riot_accounts 의 tft_*, members.riot_puuid),
+> 관련 함수는 `scripts/sql/20261201_drop_legacy_tft.sql`로 **DROP** 한다(배포 먼저 → SQL 나중, 되돌릴 수 없음). 코드는 이미 참조하지 않는다.
 
 ## 기술 스택
 
@@ -299,7 +301,7 @@ Riot 키는 `RIOT_LOL_API_KEY` **하나만** 쓴다(`RIOT_API_KEY`·`RIOT_TFT_*`
 
 - `riot_accounts.lol_puuid` = **유일하게 쓰는 PUUID**(LoL 키 기준). 등록 검증(`verifyRiotId`) 결과를 즉시 저장하고,
   null이면 동기화가 lazy 발급, 400이면 **1회** 재발급한다(키 교체 시 자동 복구)
-- `riot_accounts.riot_puuid` / `members.riot_puuid` = 레거시(TFT 키) **동결 값**. 새 값을 쓰지 않는다.
+- `riot_accounts.riot_puuid` = 레거시(TFT 키) **동결 값**. 새 값을 쓰지 않는다(`members.riot_puuid`는 20261201 에서 DROP).
   Riot ID를 바꿀 때만 `riot_accounts.riot_puuid`를 null로 지운다. `synced` 판정 폴백 외에는 읽지 않으며 미러링 대상도 아니다
 - `lib/members/primaryAccount.ts`의 `CLEARED_RANK_COLUMNS`에 `lol_puuid: null`이 반드시 있어야 한다(보안 불변식).
   빠지면 Riot ID를 바꿔도 옛 lol_puuid가 남아 **남의 LoL 랭크가 내 랭킹에 표시**된다.
@@ -362,10 +364,9 @@ globals.css 주석에 임의값 대괄호 클래스 표기를 적지 않는다(T
 **모든 public 테이블에 RLS가 적용되어 있다.** anon 키는 `NEXT_PUBLIC_SUPABASE_ANON_KEY`로 브라우저에 공개되므로,
 RLS가 없으면 누구나 anon 키로 테이블을 직접 읽고 쓸 수 있다. 마이그레이션: `scripts/sql/20260909_enable_rls_public_tables.sql`.
 
-- **A 그룹(공개 읽기):** `members`, `seasons`, `profile_frames` — `enable RLS` + `select using(true)` 정책만.
+- **A 그룹(공개 읽기):** `members`, `profile_frames` — `enable RLS` + `select using(true)` 정책만.
   공개 페이지가 anon으로 SELECT하므로 읽기는 열어두고, **쓰기 정책은 만들지 않아 브라우저 쓰기를 차단**한다.
-- **B 그룹(서버 전용):** `admins`, `hall_of_fame`, `tft_matches`, `tft_match_participants`, `member_rank_history`,
-  `sync_logs`, `custom_game_rounds`, `custom_game_results`, `custom_game_guests`, `custom_game_guest_results`,
+- **B 그룹(서버 전용):** `admins`, `sync_logs`, `custom_game_guests`,
   `custom_game_teams`, `push_subscriptions` — `enable RLS`만, **정책 0개**. anon/authenticated 완전 차단, service role만 접근.
   (`push_subscriptions`에 self-INSERT 정책을 주면 사용자가 콘솔에서 남의 `member_id`로 구독을 심어
   타인 기기로 알림을 보내거나 남의 구독을 지울 수 있다 — `members` self-UPDATE 금지와 같은 이유다.)
@@ -467,18 +468,14 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 
 | 테이블 | 설명 |
 |---|---|
-| `members` | **사람** 1행. 로그인 연결(`discord_id`/`user_id`) + `status` 승인 워크플로 + **대표 계정 랭크 캐시**(`riot_game_name`/`riot_tagline`/`lol_*`). `tft_*`·`riot_puuid`는 레거시 동결 |
+| `members` | **사람** 1행. 로그인 연결(`discord_id`/`user_id`) + `status` 승인 워크플로 + **대표 계정 랭크 캐시**(`riot_game_name`/`riot_tagline`/`lol_*`). (`tft_*`·`riot_puuid`는 20261201 에서 DROP) |
 | `riot_accounts` | **계정** 1~3행 (`account_no` 1~3 슬롯 유니크). `is_primary`로 대표 지정. 계정별 실제 랭크값 보관 |
 | `admins` | 관리자 계정 (`discord_id` 사전 등록, 첫 로그인 시 `user_id` 자동 연결) |
-| `seasons` | (레거시 — 코드 미참조) 시즌 목록 |
-| `hall_of_fame` | (레거시 — 추방 시 스냅샷 보존 외 코드 미참조) 시즌 마감 랭크 스냅샷 |
 | `profile_frames` | 프로필 프레임 메타데이터 |
-| `tft_matches` / `tft_match_participants` | (레거시 — 추방 시 정리 외 코드 미참조) TFT 매치 |
 | `sync_logs` | 동기화 감사 로그 |
 | `custom_games` | 내전 모집글 (`host_member_id`, `game_kind`, `game_kind_label`, `steam_app_id`, `capacity`, `scheduled_at`, `status`) |
 | `custom_game_participants` | 참가 신청. **확정/대기 컬럼 없음** — `(joined_at, id)` 순번에서 파생 |
 | `custom_game_guests` | 레거시 롤체 내전 게스트. 조회는 정원 계산(`effectiveMemberCapacity`)용으로만 유지 |
-| `custom_game_rounds` / `_results` / `_guest_results` | (레거시 — 코드 미참조) TFT 내전 라운드·결과 |
 | `custom_game_teams` | 롤 내전 팀/포지션 배정(`lol-teams`) |
 | `steam_apps` | 스팀 앱 메타 + `is_multiplayer` 3-값 캐시 (true/false/null=분류 미확인). 앱당 1회 조회 후 영구 보관 |
 | `steam_owned_games` | 멤버별 보유 게임 + `playtime_forever`/`playtime_2weeks`(분). `/steam`이 읽는 유일한 소스 |
@@ -622,7 +619,8 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 
 **추방(완전 삭제):** FK의 `ON DELETE` 설정에 의존하지 않고
 `app/api/admin/members/[id]/route.ts`의 `CHILD_TABLES`(`riot_accounts` 포함)를 명시적으로 정리한 뒤 members를 삭제한다.
-`hall_of_fame`(레거시)만 예외로 삭제하지 않고 `member_id=null` + 이름 스냅샷을 남긴다.
+`LEGACY_CHILD_TABLES`(custom_game_results·member_rank_history·tft_match_participants·hall_of_fame)는 20261201 DROP 전후 모두
+추방이 동작하도록 "있으면 행 삭제, 없으면(42P01/PGRST205) 무시"한다(hall_of_fame 스냅샷 보존은 폐지). SQL 적용 후 목록째 지워도 된다.
 
 **RLS 주의:** `members`에는 self-UPDATE 정책을 두지 않는다. RLS는 행 단위라 컬럼을 제한할 수 없어,
 정책이 있으면 사용자가 콘솔에서 자기 `status`를 `approved`로 바꿀 수 있다.
@@ -890,8 +888,8 @@ discord_avatar_url (Discord CDN) → null(이니셜/기본 이미지)
 - **프로필 사진은 Discord 전용이다.** 직접 업로드 기능(`app/api/profile/image`, `ProfileEditor`의 업로드 UI)은
   제거됐다. 표시 아바타는 Discord OAuth 로그인 때 자동으로 채워지는 `discord_avatar_url` 하나뿐이다.
   `/profile`은 "프로필 사진은 Discord 프로필을 사용합니다" 안내만 보여준다(프레임 설정은 유지).
-- **`members.profile_image_path` 컬럼은 DROP하지 않는다.** 파괴적이고, hall_of_fame 스냅샷에 과거 값이 남아 있다.
-  코드에서 표시 참조만 끊었고(`resolveAvatarUrl`이 더 이상 읽지 않음), 스냅샷 백필은 계속 이 컬럼을 읽는다.
+- **`members.profile_image_path` 컬럼은 아직 DROP하지 않는다.** `steam_shared_with_member` RPC 의 `returns table`에 포함돼 있어
+  DROP 하려면 RPC 재정의(시그니처 변경)가 필요하다(20261201 범위 밖, 후속 과제). 표시에는 읽지 않는다(`resolveAvatarUrl`).
 - 스팀 화면(`/steam`, 온라인 상태, 같은 게임)만 예외로 `steam_avatar_url`을 먼저 쓰고
   없을 때 `resolveAvatarUrl()`로 내려간다 (맥락이 스팀이므로).
 
@@ -961,6 +959,7 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
   무인증 호출은 여전히 401 — 이것이 레이트리밋 고갈 방어의 실제 경계다
 - DB 마이그레이션은 `scripts/sql/`에 파일로만 작성하고 Supabase SQL Editor에서 직접 실행한다.
   **SQL 먼저 → 배포 나중** 순서를 지킬 것 (`members.status`, `riot_accounts.lol_puuid`를 코드가 참조함)
+  **예외:** 삭제(DROP) 마이그레이션은 반대로 **배포 먼저 → SQL 나중**이다(예: `20261201_drop_legacy_tft.sql` — 코드가 참조를 끊은 뒤 실행)
 
 ## 하네스: meonjongbyeol-dev
 
@@ -985,3 +984,4 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
 | 2026-11-27 | 롤 협곡 포지션 선점 | `lol-teams/claim`, `lolSlots.ts`, `LolClaimBoard`, `useGamePresence` broadcast, `20260913_custom_game_lol_slot_claim.sql` | 확정 참가자 본인 슬롯 선점·관리자 저장 낙관적 동시성. 컬럼 추가 없음 |
 | 2026-11-28 | 관리자 계정 관리 | `MemberAccountsModal`, `/api/admin/members/[id]/{accounts,riot-accounts,steam}`, `lib/members/{riotAccountOps,steamLink,adminMemberOps}.ts`, `resolveSteamId` | 관리자가 멤버의 라이엇 계정·스팀 ID 조회/수정. 사용자 라우트와 로직 공유, 스팀 친구 코드 입력 지원 |
 | 2026-11-30 | 라이엇 또는 스팀 가입 | 온보딩·`MemberRegisterForm`, `POST /api/me/member`, `lib/members/steamLink.ts`, sync-all·approve·sync, `20261130_member_riot_optional.sql` | 라이엇 없이는 가입 불가하던 문제. 최소 1개 필수 + 스팀 해제 불변식 + 라이엇 미등록 동기화 제외 |
+| 2026-12-01 | TFT 레거시 정리 | `20261201_drop_legacy_tft.sql`, 추방 라우트(`LEGACY_CHILD_TABLES`), 내전 PATCH, `types/supabase.ts`, `lib/profile/themes.ts`·globals.css 테마 규칙, `public/` 미참조 이미지 | TFT 시절 테이블·컬럼·함수 DROP(칭호 RPC 는 TFT 조건 제거 후 재정의), 미사용 코드·자산 삭제. 배포 먼저 → SQL 나중 |

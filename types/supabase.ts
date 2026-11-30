@@ -35,26 +35,9 @@ export type Member = {
   member_name: string
   riot_game_name: string | null
   riot_tagline: string | null
-  riot_puuid: string | null
-  tft_summoner_id: string | null
-  tft_recent5: string | null
-
-  // 솔로 TFT
-  tft_tier: string | null
-  tft_rank: string | null
-  tft_league_points: number | null
-  tft_wins: number | null
-  tft_losses: number | null
-
-  // 🔥 DOUBLE UP 추가
-  tft_doubleup_tier: string | null
-  tft_doubleup_rank: string | null
-  tft_doubleup_league_points: number | null
-  tft_doubleup_wins: number | null
-  tft_doubleup_losses: number | null
 
   // LoL 솔로랭크 (20260724_lol_rank.sql)
-  // ⚠ riot_accounts 도입(20260726) 이후 tft_* / lol_* / riot_* 는 전부
+  // ⚠ riot_accounts 도입(20260726) 이후 lol_* / riot_* 는 전부
   //    "대표 계정 값의 비정규화 캐시"다. 갱신은 lib/members/primaryAccount.ts 한 곳에서만 한다.
   lol_tier: string | null
   lol_rank: string | null
@@ -94,10 +77,6 @@ export type Member = {
   last_sync_finished_at: string | null
   last_sync_error: string | null
 
-  tft_tier_prev: string | null
-  tft_rank_prev: string | null
-  tft_lp_prev: number | null
-
   // 자가 등록 승인 워크플로 (20260723_member_self_registration.sql)
   status: MemberStatus
   requested_at: string | null
@@ -130,17 +109,6 @@ export type RiotAccount = {
    */
   lol_puuid: string | null
 
-  tft_tier: string | null
-  tft_rank: string | null
-  tft_league_points: number | null
-  tft_wins: number | null
-  tft_losses: number | null
-  tft_doubleup_tier: string | null
-  tft_doubleup_rank: string | null
-  tft_doubleup_league_points: number | null
-  tft_doubleup_wins: number | null
-  tft_doubleup_losses: number | null
-
   lol_tier: string | null
   lol_rank: string | null
   lol_league_points: number | null
@@ -160,29 +128,6 @@ export type Admin = {
   display_name: string | null
   is_super_admin: boolean | null
   created_at: string
-}
-
-export type TftMatch = {
-  match_id: string
-  data_version: string | null
-  game_datetime: string | null
-  queue_id: number | null
-  tft_set_number: number | null
-  game_length_seconds: number | null
-}
-
-export type TftMatchParticipant = {
-  id: number
-  match_id: string
-  member_id: string | null
-  puuid: string
-  placement: number | null
-  level: number | null
-  time_eliminated: number | null
-  total_damage_to_players: number | null
-  augments: Json | null
-  traits: Json | null
-  units: Json | null
 }
 
 export type ProfileFrame = {
@@ -248,42 +193,6 @@ export type CalendarSystemEvent = {
   created_at: string
 }
 
-// --- 신규 타입 추가: Season ---
-export type Season = {
-  id: number
-  set_number: number
-  season_name: string
-  is_active: boolean
-  start_date: string | null
-  end_date: string | null
-  scheduled_end_at: string | null
-  end_reminder_sent_at: string | null
-  created_at: string
-}
-
-export type TftPatchNote = {
-  id: string
-  season_id: number
-  title: string
-  summary: string
-  content: string
-  is_published: boolean
-  published_at: string | null
-  created_at: string
-  updated_at: string
-  source_key: string | null
-  source_url: string | null
-  source_published_at: string | null
-}
-
-export type TftPatchNoteSyncState = {
-  id: boolean
-  last_success_at: string | null
-  lock_token: string | null
-  lock_expires_at: string | null
-  updated_at: string
-}
-
 export type LolPatchNote = {
   id: string
   title: string
@@ -301,44 +210,6 @@ export type LolPatchNoteSyncState = {
   lock_token: string | null
   lock_expires_at: string | null
   updated_at: string
-}
-
-/** 주간 랭크 리포트 발송 상태(단일행). 20260910_weekly_rank_report.sql */
-export type WeeklyRankReportState = {
-  id: boolean
-  last_sent_week: string | null
-  last_sent_at: string | null
-  updated_at: string
-}
-
-// --- 신규 타입 추가: HallOfFame ---
-export type HallOfFame = {
-  id: string
-  season_id: number | null
-  member_id: string | null
-  queue_type: string | null
-  tier: string | null
-  rank: string | null
-  lp: number | null
-  wins: number | null
-  recorded_at: string | null
-  // 멤버 추방 후에도 기록이 남도록 아카이브 시점의 이름/이미지를 보존한다.
-  member_name_snapshot: string | null
-  profile_image_snapshot: string | null
-  discord_avatar_snapshot: string | null
-}
-
-export type MemberRankHistory = {
-  id: string
-  member_id: string
-  tft_tier: string | null
-  tft_rank: string | null
-  tft_lp: number | null
-  tft_doubleup_tier: string | null
-  tft_doubleup_rank: string | null
-  tft_doubleup_lp: number | null
-  season_id: number | null
-  recorded_at: string
 }
 
 export type ProfileCardTheme = { id: string; key: string; label: string; description: string; price_points: number; is_active: boolean; is_purchasable: boolean; sort_order: number; created_at: string }
@@ -413,37 +284,12 @@ export type CustomGameParticipant = {
   joined_at: string
 }
 
-export type CustomGameRound = {
-  id: string
-  custom_game_id: string
-  round_number: number
-  match_id: string
-  played_at: string | null
-  created_at: string
-}
-
-export type CustomGameResult = {
-  id: string
-  round_id: string
-  member_id: string
-  placement: number
-  points: number
-}
-
 export type CustomGameGuest = {
   id: string
   custom_game_id: string
   display_name: string
   riot_puuid: string
   joined_at: string
-}
-
-export type CustomGameGuestResult = {
-  id: string
-  round_id: string
-  guest_id: string
-  placement: number
-  points: number
 }
 
 export type TablesInsert<T extends keyof Database['public']['Tables']> =
@@ -510,22 +356,6 @@ export interface Database {
         Relationships: []
         Update: Optional<Admin>
       }
-      tft_matches: {
-        Row: TftMatch
-        Insert: Optional<TftMatch> & {
-          match_id?: string
-        }
-        Relationships: []
-        Update: Optional<TftMatch>
-      }
-      tft_match_participants: {
-        Row: TftMatchParticipant
-        Insert: Optional<TftMatchParticipant> & {
-          id?: number
-        }
-        Relationships: []
-        Update: Optional<TftMatchParticipant>
-      }
       profile_frames: {
         Row: ProfileFrame
         Insert: Optional<Omit<ProfileFrame, 'id' | 'created_at'>> & {
@@ -542,27 +372,6 @@ export interface Database {
       member_rank_effect_inventory: { Row: MemberRankEffectInventory; Insert: Optional<MemberRankEffectInventory> & { member_id:string; effect_id:string; price_paid:number }; Update: Optional<MemberRankEffectInventory>; Relationships: [] }
       profile_card_themes: { Row: ProfileCardTheme; Insert: Optional<Omit<ProfileCardTheme,'id'|'created_at'>> & { id?:string; created_at?:string; key:string; label:string; price_points:number }; Update: Optional<ProfileCardTheme>; Relationships: [] }
       member_profile_theme_inventory: { Row: { member_id:string; theme_id:string; price_paid:number; created_at:string }; Insert: { member_id:string; theme_id:string; price_paid:number }; Update: { price_paid?:number }; Relationships: [] }
-      seasons: {
-        Row: Season
-        Insert: Optional<Omit<Season, 'id' | 'created_at'>> & {
-          id?: number
-          created_at?: string
-        }
-        Relationships: []
-        Update: Optional<Season>
-      }
-      tft_patch_notes: {
-        Row: TftPatchNote
-        Insert: Optional<Omit<TftPatchNote, 'id' | 'created_at' | 'updated_at'>> & { id?: string; created_at?: string; updated_at?: string; season_id: number; title: string; content: string }
-        Relationships: []
-        Update: Optional<TftPatchNote>
-      }
-      tft_patch_note_sync_state: {
-        Row: TftPatchNoteSyncState
-        Insert: Optional<TftPatchNoteSyncState> & { id?: boolean }
-        Update: Optional<TftPatchNoteSyncState>
-        Relationships: []
-      }
       lol_patch_notes: {
         Row: LolPatchNote
         Insert: Optional<Omit<LolPatchNote, 'id' | 'created_at' | 'updated_at'>> & { id?: string; created_at?: string; updated_at?: string; title: string; source_key: string; source_url: string }
@@ -574,31 +383,6 @@ export interface Database {
         Insert: Optional<LolPatchNoteSyncState> & { id?: boolean }
         Update: Optional<LolPatchNoteSyncState>
         Relationships: []
-      }
-      weekly_rank_report_state: {
-        Row: WeeklyRankReportState
-        Insert: Optional<WeeklyRankReportState> & { id?: boolean }
-        Update: Optional<WeeklyRankReportState>
-        Relationships: []
-      }
-      // --- 신규 테이블 추가: hall_of_fame ---
-      hall_of_fame: {
-        Row: HallOfFame
-        Insert: Optional<Omit<HallOfFame, 'id' | 'recorded_at'>> & {
-          id?: string
-          recorded_at?: string
-        }
-        Relationships: []
-        Update: Optional<HallOfFame>
-      }
-      member_rank_history: {
-        Row: MemberRankHistory
-        Insert: Optional<Omit<MemberRankHistory, 'id' | 'recorded_at'>> & {
-          id?: string
-          recorded_at?: string
-        }
-        Relationships: []
-        Update: Optional<MemberRankHistory>
       }
       sync_logs: {
         Row: SyncLog
@@ -666,21 +450,6 @@ export interface Database {
         Relationships: []
         Update: Optional<CustomGameParticipant>
       }
-      custom_game_rounds: {
-        Row: CustomGameRound
-        Insert: Optional<Omit<CustomGameRound, 'id' | 'created_at'>> & {
-          id?: string
-          created_at?: string
-        }
-        Relationships: []
-        Update: Optional<CustomGameRound>
-      }
-      custom_game_results: {
-        Row: CustomGameResult
-        Insert: Optional<Omit<CustomGameResult, 'id'>> & { id?: string }
-        Relationships: []
-        Update: Optional<CustomGameResult>
-      }
       custom_game_guests: {
         Row: CustomGameGuest
         Insert: Optional<Omit<CustomGameGuest, 'id' | 'joined_at'>> & {
@@ -689,12 +458,6 @@ export interface Database {
         }
         Relationships: []
         Update: Optional<CustomGameGuest>
-      }
-      custom_game_guest_results: {
-        Row: CustomGameGuestResult
-        Insert: Optional<Omit<CustomGameGuestResult, 'id'>> & { id?: string }
-        Relationships: []
-        Update: Optional<CustomGameGuestResult>
       }
       custom_game_teams: {
         Row: CustomGameTeam
@@ -719,24 +482,6 @@ export interface Database {
         Args: { p_member_id: string; p_account_id: string }
         Returns: undefined
       }
-      rollover_tft_season: {
-        Args: {
-          p_current_season_id: number
-          p_confirmation: string
-          p_next_season_name: string
-          p_next_set_number: number
-          p_start_at: string
-        }
-        Returns: {
-          status: 'completed' | 'already_completed'
-          previous_season_id: number
-          next_season_id: number
-          next_season_name: string
-          solo_count: number
-          doubleup_count: number
-          awarded_count?: number
-        }
-      }
       end_custom_game_and_award_points: {
         Args: { p_game_id: string }
         Returns: { status: 'completed'|'already_ended'|'invalid_status'|'not_found'; confirmed_count:number; awarded_count:number; already_awarded_count:number; ended_at:string|null }[]
@@ -744,14 +489,6 @@ export interface Database {
       grant_member_points: {
         Args: { p_member_id:string; p_amount:number; p_request_id:string; p_actor_user_id:string; p_description:string }
         Returns: { status:'granted'|'already_applied'|'request_conflict'|'forbidden'|'invalid_amount'|'invalid_description'|'not_found'; balance:number }[]
-      }
-      claim_tft_patch_note_sync: {
-        Args: { p_lock_token: string; p_min_interval_seconds: number }
-        Returns: { status: 'claimed' | 'locked' | 'cooldown'; retry_after_seconds: number }[]
-      }
-      finish_tft_patch_note_sync: {
-        Args: { p_lock_token: string; p_success: boolean }
-        Returns: { status: 'finished' | 'not_owner'; last_success_at: string | null }[]
       }
       claim_lol_patch_note_sync: {
         Args: { p_lock_token: string; p_min_interval_seconds: number }
@@ -768,16 +505,6 @@ export interface Database {
       finish_steam_featured_deal_sync: {
         Args: { p_lock_token: string; p_success: boolean }
         Returns: { status: 'finished' | 'not_owner'; last_success_at: string | null }[]
-      }
-      /** 주간 랭크 리포트 발송 선점(같은 week_key 는 1회만 claimed=true). */
-      claim_weekly_rank_report: {
-        Args: { p_week_key: string }
-        Returns: { claimed: boolean; last_sent_week: string | null }[]
-      }
-      /** 발송 실패 시 선점 롤백. */
-      release_weekly_rank_report: {
-        Args: { p_week_key: string; p_prev_week: string | null }
-        Returns: undefined
       }
       replace_steam_featured_deal_snapshot: {
         Args: { p_lock_token: string; p_deals: Json }

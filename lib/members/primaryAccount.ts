@@ -161,7 +161,7 @@ export type MirrorResult =
 
 /**
  * ★ members.riot_game_name/riot_tagline + lol_* 캐시를 대표 계정 값으로 미러링하는 **유일한 지점**.
- *   (members.riot_puuid·tft_* 는 레거시 동결 값이라 더 이상 미러링하지 않는다.)
+ *   (레거시 members.riot_puuid·tft_* 는 20261201_drop_legacy_tft.sql 이 DROP 한다 — 미러링 대상 아님.)
  *
  * 공개 랭킹(`/lol`)은 members 캐시만 읽는다.
  * 따라서 "members 캐시 == 대표 riot_accounts 값" 불변식이 깨지면 랭킹에 옛 값이 남는다.

@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { Database } from '@/types/supabase'
 import { UUID_RE } from '@/lib/calendar/events'
+import { isMissingTableError, type PgErrorLike } from '@/lib/db/pgErrors'
 
 export const dynamic = 'force-dynamic'
 
@@ -14,25 +15,45 @@ export const dynamic = 'force-dynamic'
  */
 const CHILD_TABLES = [
   'riot_accounts',
-  'custom_game_results',
   'custom_game_teams',
   'custom_game_participants',
-  'member_rank_history',
-  'tft_match_participants',
   'steam_owned_games',
   'sync_logs',
 ] as const
 
-// 테이블 자체가 없는 환경(42P01)이나 컬럼 부재(42703)는 정리할 대상이 없다는 뜻이므로 무시한다.
-const IGNORABLE_PG_CODES = new Set(['42P01', '42703'])
+/**
+ * TFT 시절 레거시 테이블(scripts/sql/20261201_drop_legacy_tft.sql 이 DROP 한다).
+ * SQL 실행 전에는 FK 가 members 삭제를 막지 않도록 행을 먼저 지우고,
+ * 실행 후에는 테이블 부재(42P01/PGRST205)를 무시해 SQL 전후 모두 추방이 동작하게 한다.
+ * 어차피 DROP 될 데이터라 hall_of_fame 도 스냅샷 보존 없이 삭제한다.
+ * 타입에서 제거된 테이블이라 untyped 클라이언트로 호출한다. SQL 적용·배포가 끝나면 이 목록째 지운다.
+ */
+const LEGACY_CHILD_TABLES = [
+  'custom_game_results',
+  'member_rank_history',
+  'tft_match_participants',
+  'hall_of_fame',
+] as const
+
+// 테이블 자체가 없는 환경이나 컬럼 부재(42703)는 정리할 대상이 없다는 뜻이므로 무시한다.
+function isIgnorablePurgeError(error: PgErrorLike): boolean {
+  return isMissingTableError(error) || error?.code === '42703'
+}
 
 async function purgeChildRows(
   supabase: SupabaseClient<Database>,
   memberId: string,
 ): Promise<string | null> {
+  const legacy = supabase as unknown as SupabaseClient
+  for (const table of LEGACY_CHILD_TABLES) {
+    const { error } = await legacy.schema('public').from(table).delete().eq('member_id', memberId)
+    if (error && !isIgnorablePurgeError(error)) {
+      return `${table} 정리 실패: ${error.message}`
+    }
+  }
   for (const table of CHILD_TABLES) {
     const { error } = await supabase.schema('public').from(table).delete().eq('member_id', memberId)
-    if (error && !IGNORABLE_PG_CODES.has(error.code ?? '')) {
+    if (error && !isIgnorablePurgeError(error)) {
       return `${table} 정리 실패: ${error.message}`
     }
   }
@@ -53,7 +74,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
   const { data: member, error: memberError } = await supabase
     .schema('public')
     .from('members')
-    .select('id, member_name, profile_image_path')
+    .select('id, member_name')
     .eq('id', memberId)
     .maybeSingle()
 
@@ -72,32 +93,6 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     return NextResponse.json(
       { ok: false, message: '멤버명이 일치하지 않습니다. 정확히 입력해주세요.' },
       { status: 400 },
-    )
-  }
-
-  // 명예의 전당은 삭제하지 않고 이름 스냅샷을 남긴 뒤 링크만 끊는다.
-  const { error: hofError } = await supabase
-    .schema('public')
-    .from('hall_of_fame')
-    .update({
-      member_id: null,
-      member_name_snapshot: member.member_name,
-      profile_image_snapshot: member.profile_image_path,
-    })
-    .eq('member_id', memberId)
-
-  // ⚠ 여기서는 42703(컬럼 부재)도 무시하지 않는다.
-  //   hall_of_fame_member_id_fkey가 ON DELETE CASCADE이므로, 스냅샷 저장에 실패한 채
-  //   삭제를 진행하면 과거 시즌 기록이 조용히 함께 사라진다.
-  //   컬럼이 없다는 것은 마이그레이션 STEP 3이 아직 실행되지 않았다는 뜻이므로 중단한다.
-  if (hofError) {
-    const hint =
-      hofError.code === '42703'
-        ? ' (scripts/sql/20260723_member_self_registration.sql의 STEP 3을 먼저 실행하세요)'
-        : ''
-    return NextResponse.json(
-      { ok: false, message: `명예의 전당 기록 보존 실패: ${hofError.message}${hint}` },
-      { status: 500 },
     )
   }
 
