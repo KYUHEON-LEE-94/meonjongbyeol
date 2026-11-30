@@ -127,6 +127,18 @@ export function steamCapsuleUrl(appid: number): string {
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/header.jpg`
 }
 
+/** 카카오톡 공유 설명 한 줄: "게임 · KST 일정 · 확정/정원명" */
+export function gameShareDescription(gameLabel: string, scheduledAt: string | null | undefined, confirmed: number, capacity: number): string {
+  return `${gameLabel} · ${formatKstSchedule(scheduledAt)} · ${confirmed}/${capacity}명`
+}
+
+/** 카카오톡 공유 이미지(절대 URL). undefined 면 공유 버튼이 사이트 OG 이미지를 쓴다. */
+export function gameShareImageUrl(origin: string, kind: string | null | undefined, steamAppId: number | null | undefined): string | undefined {
+  if (kind === 'steam' && steamAppId != null) return steamCapsuleUrl(steamAppId)
+  if (kind === 'lol') return `${origin}/custom-games/lol.png`
+  return undefined
+}
+
 export const GAME_KIND_BADGE: Record<GameKind, string> = {
   tft: 'bg-warn/10 border-warn/20 text-warn-ink',
   lol: 'bg-info/10 border-info/20 text-info-ink',

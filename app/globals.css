@@ -71,6 +71,10 @@
   --color-discord: #5865f2;
   --color-discord-hover: #4752c4;
 
+  /* 카카오톡 공유 버튼 (카카오 디자인 가이드 고정색 — 양 테마 동일) */
+  --color-kakao: #fee500;
+  --color-kakao-ink: #191919;
+
   /* ── 위 ink 의 별칭. 랭크 상승/하락 텍스트 ── */
   --color-up: var(--color-ok-ink);
   --color-down: var(--color-danger-ink);
@@ -122,6 +126,8 @@
   --color-sidebar: #ffffff;
   --color-discord: #5865f2;
   --color-discord-hover: #4752c4;
+  --color-kakao: #fee500;
+  --color-kakao-ink: #191919;
 }
 
 /* ── 다크 — 보라 다크 ── */
@@ -158,6 +164,8 @@
   --color-sidebar: #1a1825;
   --color-discord: #5865f2;
   --color-discord-hover: #4752c4;
+  --color-kakao: #fee500;
+  --color-kakao-ink: #191919;
 }
 
 /* ⚠ font-family 에 Arial 을 강제하지 않는다 — layout.tsx 가 주입한 Geist 변수를 덮어쓴다.

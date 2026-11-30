@@ -8,6 +8,7 @@ import MemberAvatar from '@/app/components/MemberAvatar'
 import Link from 'next/link'
 import SteamThumb from '@/app/steam/SteamThumb'
 import PushNotifyToggle from '@/app/components/PushNotifyToggle'
+import KakaoShareButton from '@/app/components/share/KakaoShareButton'
 import SteamGamePicker, { type SteamGameSelection } from '@/app/custom-games/_components/SteamGamePicker'
 import LolTeamAssignPanel, {
   EMPTY_LOL_DRAFT,
@@ -35,6 +36,8 @@ import {
   isQuickGame,
   isRecruitClosed,
   quickGameState,
+  gameShareDescription,
+  gameShareImageUrl,
   toKstDateInput,
   toKstTimeInput,
 } from '@/lib/customGames/display'
@@ -183,6 +186,16 @@ export default function CustomGameDetailPage() {
   const [kickingId, setKickingId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
+  // 목록 모달에서 막 생성하고 넘어온 경우(?created=1) — 카톡 알리기 배너를 1회 띄우고 쿼리는 지운다(새로고침 재노출 방지).
+  const [justCreated, setJustCreated] = useState(false)
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (params.get('created') !== '1') return
+    setJustCreated(true)
+    params.delete('created')
+    const qs = params.toString()
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`)
+  }, [])
 
   // 수정 폼 상태
   const [showEdit, setShowEdit] = useState(false)
@@ -819,7 +832,27 @@ export default function CustomGameDetailPage() {
       ]
     : []
 
-  const heroAction = game && (refreshing || myParticipation || (!isClosed && isRecruiting) || viewerCount !== null) ? (
+  // 취소된 내전·레거시 롤체는 공유하지 않는다. origin 은 클릭 시점 렌더에만 쓰이므로 마운트 후(now) 계산한다.
+  const canShare = Boolean(game && game.status !== 'cancelled' && !isTft)
+  const shareOrigin = now !== null && typeof window !== 'undefined' ? window.location.origin : null
+  const renderShareButton = (label?: string) =>
+    game && canShare && shareOrigin ? (
+      <KakaoShareButton
+        label={label}
+        title={game.title}
+        description={gameShareDescription(
+          isLol ? lolGameLabel(game.lol_mode) : gameKindLabel(game.game_kind, game.game_kind_label),
+          game.scheduled_at,
+          seatsTaken,
+          game.capacity,
+        )}
+        url={`${shareOrigin}/custom-games/${game.id}`}
+        imageUrl={gameShareImageUrl(shareOrigin, game.game_kind, game.steam_app_id)}
+      />
+    ) : null
+  const shareButton = renderShareButton()
+
+  const heroAction = game && (refreshing || myParticipation || (!isClosed && isRecruiting) || viewerCount !== null || shareButton) ? (
     <>
       {viewerCount !== null && viewerCount > 0 && (
         <span className={HERO_CHIP}>
@@ -864,6 +897,7 @@ export default function CustomGameDetailPage() {
           참가 취소
         </button>
       )}
+      {shareButton}
     </>
   ) : null
 
@@ -974,6 +1008,21 @@ export default function CustomGameDetailPage() {
             {successMsg && (
               <div role="status" className={`mb-6 ${ALERT.ok}`}>
                 {successMsg}
+              </div>
+            )}
+            {justCreated && canShare && (
+              <div role="status" className={`mb-6 ${ALERT.ok} flex flex-wrap items-center justify-between gap-3`}>
+                <span>모집글을 만들었어요. 단톡방에 바로 알려 보세요.</span>
+                <span className="flex items-center gap-2">
+                  {renderShareButton('카톡으로 알리기')}
+                  <button
+                    type="button"
+                    onClick={() => setJustCreated(false)}
+                    className="min-h-11 rounded-2xl px-2 text-xs font-bold text-muted hover:text-fg focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                  >
+                    닫기
+                  </button>
+                </span>
               </div>
             )}
 

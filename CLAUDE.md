@@ -49,6 +49,7 @@ app/
     nav/MobileTabBar.tsx        # lg 미만 하단 탭바 (홈·내전·스팀·롤)
     nav/DesktopTopbar.tsx       # lg+ 본문 상단 "Hi 이름," + 섹션 라벨(h1 아님)
     PwaServiceWorker.tsx        # /sw.js 등록 (Client, 세션 미접근·렌더 없음). 루트 레이아웃에 삽입
+    share/KakaoShareButton.tsx  # 'use client' 카카오톡 공유(feed) → Web Share → 링크 복사 폴백. 내전 상세·생성 직후에 배치
     PushNotifyToggle.tsx        # 웹 푸시 구독 토글 + iOS 설치 안내 (Client). 내전 상세에 배치
     Spinner.tsx                 # 로딩 스피너
     ui/HeroBanner.tsx           # 보라 그라데이션 히어로(kicker + h1 + 설명 + stats + action + 캐릭터). **순수 컴포넌트**('use client'·세션 금지 — ISR)
@@ -202,6 +203,7 @@ RIOT_MEMBER_DELAY_MS=800            # 멤버 간 · lol_puuid 발급 후 호출 
 SYNC_ALL_BATCH=10                   # 1회 전체 동기화 멤버 수
 SYNC_FAILED_BACKOFF_HOURS=3         # failed 멤버를 sync-all 이 다시 고르기까지의 간격(시간)
 NEXT_PUBLIC_MIN_SYNC_INTERVAL_SEC=300  # 프론트 쿨다운 표시용
+NEXT_PUBLIC_KAKAO_JS_KEY=           # 카카오 디벨로퍼스 JavaScript 키(공개값, 도메인 등록으로 보호). 비우면 Web Share/링크 복사 폴백
 NEXT_PUBLIC_DISCORD_GUILD_ID=       # 값 있으면 그 Discord 서버(길드) 멤버만 로그인 허용, 비우면 게이트 off (기존 동작)
 SITE_URL=                           # OG 절대 URL 기준(metadataBase). 미설정 시 VERCEL_PROJECT_PRODUCTION_URL → VERCEL_URL → localhost 폴백.
                                     # VERCEL_URL 은 배포마다 바뀌므로 운영에서는 반드시 SITE_URL 을 등록한다 (lib/og/siteUrl.ts)
@@ -277,6 +279,20 @@ Safari 탭에는 `window.PushManager` 자체가 없다. `PushNotifyToggle` 이 `
 - **로그아웃 시 구독 해제:** `useViewer().logout`(`app/components/nav/useViewer.ts`)이 `signOut` **전에** `cleanupPushSubscription()` 을 호출한다
   (서버 DELETE 가 세션의 `member_id` 조건이라 signOut 뒤에는 지울 수 없다). `serviceWorker.ready` 는
   등록 실패 시 영원히 pending 이므로 `getRegistration()` 만 쓴다. 실패·타임아웃이어도 로그아웃은 진행한다.
+
+### 카카오톡 공유 — `NEXT_PUBLIC_KAKAO_JS_KEY`
+
+카카오톡 **단톡방 자동 게시 API 는 없다.** 대신 사용자가 버튼 한 번으로 공유 대상을 고르게 한다.
+`lib/client/kakao.ts`(브라우저 전용, 'server-only' 금지)가 공식 CDN SDK(버전 고정 2.7.4)를 필요할 때 1회만 로드·`init` 하고,
+`app/components/share/KakaoShareButton.tsx`가 `Kakao.Share.sendDefault`(feed)를 호출한다.
+
+- **배치:** 내전 상세 히어로 action(취소·레거시 tft 제외), 생성 직후 — 목록 모달은 상세로 `?created=1` 이동 → 상세가 "카톡으로 알리기" 배너를 1회 띄움,
+  홈 캘린더는 생성 성공 알림 옆. 목록 카드에는 넣지 않는다(과밀). 문구·이미지는 `display.ts`의 `gameShareDescription`/`gameShareImageUrl`.
+- **폴백:** 키 없음·SDK 실패(5초 타임아웃) → `navigator.share` → 클립보드 복사 + "링크를 복사했어요"(2초). AbortError(사용자 취소)는 조용히 무시.
+- **설정:** 카카오 디벨로퍼스 앱 → 플랫폼 → Web 사이트 도메인에 `https://meonjongbyeol.vercel.app`·`http://localhost:3000` 등록,
+  JavaScript 키를 Vercel 환경변수로. 공유 링크·이미지 도메인도 등록 도메인이어야 카드 클릭이 열린다.
+- 카카오 노란 버튼색은 `--color-kakao`/`--color-kakao-ink` 토큰(globals.css 세 곳). 이미지 미지정 시 `${origin}/opengraph-image`.
+- CSP 는 현재 설정돼 있지 않다. 나중에 CSP 를 추가하면 `t1.kakaocdn.net`(script)·`*.kakao.com`(connect/frame)을 허용해야 한다.
 
 ### Discord 길드 로그인 게이트 — `NEXT_PUBLIC_DISCORD_GUILD_ID`
 
@@ -984,4 +1000,5 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
 | 2026-11-27 | 롤 협곡 포지션 선점 | `lol-teams/claim`, `lolSlots.ts`, `LolClaimBoard`, `useGamePresence` broadcast, `20260913_custom_game_lol_slot_claim.sql` | 확정 참가자 본인 슬롯 선점·관리자 저장 낙관적 동시성. 컬럼 추가 없음 |
 | 2026-11-28 | 관리자 계정 관리 | `MemberAccountsModal`, `/api/admin/members/[id]/{accounts,riot-accounts,steam}`, `lib/members/{riotAccountOps,steamLink,adminMemberOps}.ts`, `resolveSteamId` | 관리자가 멤버의 라이엇 계정·스팀 ID 조회/수정. 사용자 라우트와 로직 공유, 스팀 친구 코드 입력 지원 |
 | 2026-11-30 | 라이엇 또는 스팀 가입 | 온보딩·`MemberRegisterForm`, `POST /api/me/member`, `lib/members/steamLink.ts`, sync-all·approve·sync, `20261130_member_riot_optional.sql` | 라이엇 없이는 가입 불가하던 문제. 최소 1개 필수 + 스팀 해제 불변식 + 라이엇 미등록 동기화 제외 |
+| 2026-11-30 | 카카오톡 공유 | `KakaoShareButton`, `lib/client/kakao.ts`, 내전 상세·목록 생성·`HomeCalendar`, globals.css 토큰 | 단톡방 자동 게시 API 부재 → 버튼 한 번 공유 + Web Share/링크 복사 폴백 |
 | 2026-12-01 | TFT 레거시 정리 | `20261201_drop_legacy_tft.sql`, 추방 라우트(`LEGACY_CHILD_TABLES`), 내전 PATCH, `types/supabase.ts`, `lib/profile/themes.ts`·globals.css 테마 규칙, `public/` 미참조 이미지 | TFT 시절 테이블·컬럼·함수 DROP(칭호 RPC 는 TFT 조건 제거 후 재정의), 미사용 코드·자산 삭제. 배포 먼저 → SQL 나중 |

@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import SteamGamePicker, { type SteamGameSelection } from '@/app/custom-games/_components/SteamGamePicker'
 import { LOL_CAPACITY, LOL_MODES, type CreatableGameKind, type LolMode } from '@/lib/customGames/constants'
-import { GAME_KIND_OPTIONS, LOL_MODE_LABELS } from '@/lib/customGames/display'
+import { GAME_KIND_OPTIONS, LOL_MODE_LABELS, gameKindLabel, gameShareDescription, gameShareImageUrl, lolGameLabel } from '@/lib/customGames/display'
+import KakaoShareButton from '@/app/components/share/KakaoShareButton'
 import { ALERT, BTN_DANGER, BTN_GHOST, BTN_NEUTRAL, BTN_PRIMARY, CARD, INPUT } from '@/lib/ui/styles'
 
 type EventType = 'birthday' | 'anniversary' | 'event'
@@ -60,7 +61,7 @@ export default function HomeCalendar() {
   const [formError, setFormError] = useState<string | null>(null)
   const [createMode, setCreateMode] = useState<'event' | 'game'>('event')
   const [gameForm, setGameForm] = useState(() => emptyGameForm(today.year, today.month, today.day))
-  const [createdGame, setCreatedGame] = useState<{ id: string; title: string } | null>(null)
+  const [createdGame, setCreatedGame] = useState<{ id: string; title: string; description: string; kind: CreatableGameKind; steamAppId: number | null } | null>(null)
   const [expanded, setExpanded] = useState(false)
   const requestId = useRef(0)
   const expandButtonRef = useRef<HTMLButtonElement>(null)
@@ -151,7 +152,20 @@ export default function HomeCalendar() {
       if (!response.ok) throw new Error(await errorMessage(response))
       const result: unknown = await response.json()
       if (!result || typeof result !== 'object' || !('id' in result) || typeof result.id !== 'string') throw new Error('내전 생성 응답이 올바르지 않습니다.')
-      setCreatedGame({ id: result.id, title: gameForm.title.trim() })
+      // 생성 응답은 id 뿐이라 공유 문구는 방금 보낸 폼 값으로 만든다(주최자 자동 참가 → 확정 1명).
+      // 표시용 변환이며 +09:00 고정 오프셋이라 브라우저 타임존과 무관하다.
+      setCreatedGame({
+        id: result.id,
+        title: gameForm.title.trim(),
+        description: gameShareDescription(
+          gameForm.gameKind === 'lol' ? lolGameLabel(gameForm.lolMode) : gameKindLabel(gameForm.gameKind, gameForm.gameKind === 'etc' ? gameForm.kindLabel : gameForm.steamGame.label),
+          `${gameForm.date}T${gameForm.time}:00+09:00`,
+          1,
+          capacity,
+        ),
+        kind: gameForm.gameKind,
+        steamAppId: gameForm.gameKind === 'steam' ? gameForm.steamGame.appId : null,
+      })
       await load()
     } catch (e) { setFormError(e instanceof Error ? e.message : '오류 발생') } finally { setSaving(false) }
   }
@@ -256,7 +270,19 @@ export default function HomeCalendar() {
             {gameForm.gameKind === 'steam' && <SteamGamePicker value={gameForm.steamGame} onChange={(steamGame) => setGameForm({ ...gameForm, steamGame })} disabled={saving} />}
             {gameForm.gameKind === 'lol' && <div><p className="mb-2 text-xs font-bold text-muted">롤 모드</p><div className="grid grid-cols-2 gap-2">{LOL_MODES.map((mode) => <button key={mode} type="button" className={gameForm.lolMode === mode ? BTN_PRIMARY : BTN_NEUTRAL} onClick={() => setGameForm({ ...gameForm, lolMode: mode })}>{LOL_MODE_LABELS[mode]}</button>)}</div><p className="mt-2 text-xs text-subtle">정원 10명 고정</p></div>}
             {gameForm.gameKind !== 'lol' && <label className="block text-xs font-bold text-muted">정원<input type="number" min={2} max={100} className={`${INPUT} mt-1`} value={gameForm.capacity} onChange={(e) => setGameForm({ ...gameForm, capacity: Number(e.target.value) })} /></label>}
-            {createdGame && <p className={ALERT.ok}>내전을 만들었습니다. <Link className="font-black underline" href={`/custom-games/${createdGame.id}`}>{createdGame.title} 상세 보기</Link></p>}
+            {createdGame && (
+              <div className={`${ALERT.ok} flex flex-wrap items-center justify-between gap-3`}>
+                <p>내전을 만들었습니다. <Link className="font-black underline" href={`/custom-games/${createdGame.id}`}>{createdGame.title} 상세 보기</Link></p>
+                <KakaoShareButton
+                  variant="compact"
+                  label="카톡으로 알리기"
+                  title={createdGame.title}
+                  description={createdGame.description}
+                  url={`${window.location.origin}/custom-games/${createdGame.id}`}
+                  imageUrl={gameShareImageUrl(window.location.origin, createdGame.kind, createdGame.steamAppId)}
+                />
+              </div>
+            )}
           </>}
           {formError && <p className={ALERT.error}>{formError}</p>}
         </div>

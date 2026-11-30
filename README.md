@@ -52,6 +52,11 @@
   ⚠ **iOS/iPadOS 는 홈 화면에 추가한 PWA 안에서만** 웹 푸시가 동작한다(iOS 16.4+).
   Safari 탭에서는 토글 대신 설치 안내가 표시된다
 
+### 카카오톡 공유
+- 내전 상세 상단의 **"카톡 공유"** 버튼, 내전 생성 직후의 **"카톡으로 알리기"** 버튼으로 단톡방에 내전 카드를 보낸다
+  (카카오톡 단톡방 자동 게시 API 는 없어서 사용자가 공유 대상을 고른다)
+- `NEXT_PUBLIC_KAKAO_JS_KEY`(카카오 디벨로퍼스 JavaScript 키) 미설정·SDK 실패 시 Web Share → 링크 복사로 폴백
+
 ### Discord 활동
 - `/discord` 에서 승인 멤버의 최근 30일 음성 시간·활동일·메시지 수 확인
 - DB에 연결된 Discord 계정만 활동 봇 데이터와 서버에서 매칭하며 Discord ID는 브라우저에 노출하지 않음
@@ -128,6 +133,7 @@ GitHub Actions 의 예약 실행(`schedule:`)은 **best-effort 라 분 단위 �
 ### Vercel 환경변수 체크리스트 (먼종별 리모델링 후)
 
 - **필수:** `RIOT_LOL_API_KEY`, `RIOT_ACCOUNT_BASE_URL`, `RIOT_LOL_LEAGUE_BASE_URL`, `SITE_URL=https://meonjongbyeol.vercel.app`
+- **선택:** `NEXT_PUBLIC_KAKAO_JS_KEY` — 카카오톡 공유(카카오 디벨로퍼스 → 플랫폼 Web 에 운영 도메인·`http://localhost:3000` 등록 필요)
 - **삭제 가능(더 이상 읽지 않음):** `RIOT_API_KEY`, `RIOT_TFT_LEAGUE_BASE_URL`, `RIOT_TFT_MATCH_BASE_URL`, `NEXT_PUBLIC_LOL_ENABLED`,
   `DISCORD_REPORT_WEBHOOK_URL`, `WEEKLY_REPORT_INCLUDE_DOWN`, `RIOT_MATCH_DETAIL_DELAY_MS`, `RIOT_MATCH_ID_LOOKBACK`, `RIOT_MAX_NEW_MATCH_DETAILS`
 - GitHub Secrets `SITE_URL` 도 새 도메인으로 갱신한다(`sync-news.yml`, `monthly-voice-award.yml`).

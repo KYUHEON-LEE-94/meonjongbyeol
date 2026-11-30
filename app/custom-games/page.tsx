@@ -279,7 +279,8 @@ export default function CustomGamesPage() {
       const body = await res.json()
       if (!res.ok) { setCreateError(body.error ?? '생성 실패'); return }
       closeModal()
-      router.push(`/custom-games/${body.id}`)
+      // created=1 → 상세가 '카톡으로 알리기' 배너를 띄운다.
+      router.push(`/custom-games/${body.id}?created=1`)
     } catch { setCreateError('생성 중 오류가 발생했습니다') }
     finally { setCreating(false) }
   }
