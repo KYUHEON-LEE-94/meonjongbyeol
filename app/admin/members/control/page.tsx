@@ -36,8 +36,11 @@ const inputCls = INPUT
 type MemberListItem = {
   id: string
   member_name: string
-  riot_game_name: string
-  riot_tagline: string
+  /** 스팀만으로 가입한 멤버는 null */
+  riot_game_name: string | null
+  riot_tagline: string | null
+  steam_persona?: string | null
+  has_steam?: boolean
   status: MemberStatus
   rejected_reason: string | null
   requested_at: string | null
@@ -139,8 +142,8 @@ export default function AdminMemberControlPage() {
   const handleEditStart = (m: MemberListItem) => {
     setEditingId(m.id)
     setMemberName(m.member_name)
-    setRiotGameName(m.riot_game_name)
-    setRiotTagline(m.riot_tagline)
+    setRiotGameName(m.riot_game_name ?? '')
+    setRiotTagline(m.riot_tagline ?? '')
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -257,7 +260,7 @@ export default function AdminMemberControlPage() {
     const base = tab === 'pending' ? members.filter((m) => m.status === 'pending') : members
     const term = searchTerm.trim()
     if (!term) return base
-    return base.filter((m) => m.member_name.includes(term) || m.riot_game_name.includes(term))
+    return base.filter((m) => m.member_name.includes(term) || (m.riot_game_name ?? '').includes(term) || (m.steam_persona ?? '').includes(term))
   }, [members, tab, searchTerm])
 
   return (
@@ -398,7 +401,18 @@ export default function AdminMemberControlPage() {
                                 </div>
                             ) : (
                                 <div className="mt-0.5 truncate text-xs text-muted">
-                                  {m.riot_game_name} <span className="text-subtle">#{m.riot_tagline}</span>
+                                  {m.riot_game_name ? (
+                                      <>
+                                        {m.riot_game_name} <span className="text-subtle">#{m.riot_tagline}</span>
+                                      </>
+                                  ) : (
+                                      <>
+                                        라이엇 미등록
+                                        {m.has_steam && (
+                                            <span className="text-subtle"> · 스팀 {m.steam_persona ?? '연결됨'}</span>
+                                        )}
+                                      </>
+                                  )}
                                 </div>
                             )}
                             {m.status === 'rejected' && m.rejected_reason && (

@@ -112,8 +112,9 @@ type LolTeamRow = {
 type MemberOption = {
   id: string
   member_name: string
-  riot_game_name: string
-  riot_tagline: string
+  /** 스팀만으로 가입한 멤버는 null */
+  riot_game_name: string | null
+  riot_tagline: string | null
   lol_tier: string | null
   lol_rank: string | null
   lol_league_points: number | null

@@ -13,8 +13,9 @@ import AdminStat from '../../_components/AdminStat'
 type MemberRow = {
   id: string
   member_name: string
-  riot_game_name: string
-  riot_tagline: string
+  /** 스팀만으로 가입한 멤버는 null — 동기화 대상 아님(sync-all 선정에서 제외). */
+  riot_game_name: string | null
+  riot_tagline: string | null
   status: MemberStatus
   lol_tier: string | null
   lol_rank: string | null
@@ -234,7 +235,7 @@ export default function AdminMemberSyncPage() {
       if (loginFilter === 'linked' && !m.login_linked) return false
       if (loginFilter === 'unlinked' && m.login_linked) return false
       if (failedOnly && m.sync_status !== 'failed') return false
-      if (term && !(m.member_name.includes(term) || m.riot_game_name.includes(term))) return false
+      if (term && !(m.member_name.includes(term) || (m.riot_game_name ?? '').includes(term))) return false
       return true
     })
 
@@ -400,7 +401,11 @@ export default function AdminMemberSyncPage() {
                             </td>
                             <td className={TD}>
                               <span className="block max-w-[200px] truncate text-sm text-muted">
-                                {m.riot_game_name}<span className="text-subtle">#{m.riot_tagline}</span>
+                                {m.riot_game_name ? (
+                                    <>{m.riot_game_name}<span className="text-subtle">#{m.riot_tagline}</span></>
+                                ) : (
+                                    <span className="text-subtle">라이엇 미등록</span>
+                                )}
                               </span>
                             </td>
                             <td className={TD}>
@@ -415,7 +420,7 @@ export default function AdminMemberSyncPage() {
                               <button
                                   type="button"
                                   onClick={() => handleSync(m.id)}
-                                  disabled={!!syncingId}
+                                  disabled={!!syncingId || !m.riot_game_name}
                                   aria-busy={isSyncing}
                                   className={BTN_SM_GHOST}
                               >
@@ -454,13 +459,17 @@ export default function AdminMemberSyncPage() {
                               <StatusBadge status={m.status} />
                             </div>
                             <div className="mt-1 truncate text-xs text-muted">
-                              {m.riot_game_name}<span className="text-subtle">#{m.riot_tagline}</span>
+                              {m.riot_game_name ? (
+                                  <>{m.riot_game_name}<span className="text-subtle">#{m.riot_tagline}</span></>
+                              ) : (
+                                  <span className="text-subtle">라이엇 미등록</span>
+                              )}
                             </div>
                           </div>
                           <button
                               type="button"
                               onClick={() => handleSync(m.id)}
-                              disabled={!!syncingId}
+                              disabled={!!syncingId || !m.riot_game_name}
                               aria-busy={isSyncing}
                               className={`${BTN_SM_GHOST} shrink-0`}
                           >

@@ -4,6 +4,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { resolveSteamId } from '@/lib/steam/resolveSteamId'
 import { fetchPlayerSummaries } from '@/lib/steam/api'
 import { STEAM_VISIBILITY_PUBLIC, syncSteamMemberById } from '@/lib/sync/syncSteamMember'
+import { memberHasRiotAccount } from '@/lib/members/primaryAccount'
 
 /**
  * 스팀 연결/해제 공용 지점. 사용자(`/api/me/steam`)·관리자(`/api/admin/members/[id]/steam`)가 공유한다.
@@ -35,6 +36,57 @@ export type SteamLinkResult =
   | { ok: false; status: number; message: string }
 
 const TAKEN_MESSAGE = '이미 다른 멤버가 등록한 스팀 계정입니다.'
+export const STEAM_LAST_LINK_MESSAGE = '라이엇 ID를 먼저 등록해야 스팀 연결을 해제할 수 있어요.'
+
+/** 스팀 입력을 정규화·검증한 결과. DB 를 아직 건드리지 않은 상태다. */
+export type PreparedSteamLink = {
+  steamId64: string
+  persona: string | null
+  avatar: string | null
+  visibility: number | null
+}
+
+/**
+ * 스팀 입력 → SteamID64 정규화 + 선점 검사 + 실존 확인. **DB 쓰기 없음.**
+ * memberId 가 null 이면(아직 멤버 행이 없는 신규 가입) 모든 행을 대상으로 선점을 검사한다.
+ * 신규 가입은 이 함수를 행 생성 **전에** 호출해, 잘못된 스팀 입력으로 고아 멤버 행이 생기지 않게 한다.
+ */
+export async function prepareSteamLink(
+  memberId: string | null,
+  rawInput: unknown,
+): Promise<{ ok: true; prepared: PreparedSteamLink } | { ok: false; status: number; message: string }> {
+  const resolved = await resolveSteamId(rawInput)
+  if (!resolved.ok) return { ok: false, status: resolved.status, message: resolved.message }
+  const steamId64 = resolved.steamId64
+
+  // 소유권 증명을 하지 않으므로 선점만 막는다. 유니크 인덱스와 이중 방어.
+  let takenQuery = supabaseService
+    .schema('public')
+    .from('members')
+    .select('id')
+    .eq('steam_id64', steamId64)
+  if (memberId) takenQuery = takenQuery.neq('id', memberId)
+  const { data: taken, error: takenError } = await takenQuery.limit(1)
+
+  if (takenError) return { ok: false, status: 500, message: takenError.message }
+  if (taken && taken.length > 0) return { ok: false, status: 409, message: TAKEN_MESSAGE }
+
+  try {
+    const [summary] = await fetchPlayerSummaries([steamId64])
+    if (!summary) return { ok: false, status: 400, message: '스팀에서 해당 계정을 찾을 수 없습니다.' }
+    return {
+      ok: true,
+      prepared: {
+        steamId64,
+        persona: summary.personaname || null,
+        avatar: summary.avatarfull || null,
+        visibility: summary.communityvisibilitystate,
+      },
+    }
+  } catch (e) {
+    return { ok: false, status: 502, message: e instanceof Error ? e.message : '스팀 조회에 실패했습니다.' }
+  }
+}
 
 export async function linkSteam(
   memberId: string,
@@ -44,41 +96,35 @@ export async function linkSteam(
   const { data: current, error: currentError } = await supabaseService
     .schema('public')
     .from('members')
-    .select('id, steam_id64')
+    .select('id')
     .eq('id', memberId)
     .maybeSingle()
 
   if (currentError) return { ok: false, status: 500, message: currentError.message }
   if (!current) return { ok: false, status: 404, message: '멤버 정보를 찾을 수 없습니다.' }
 
-  const resolved = await resolveSteamId(rawInput)
-  if (!resolved.ok) return { ok: false, status: resolved.status, message: resolved.message }
-  const steamId64 = resolved.steamId64
+  const prepared = await prepareSteamLink(memberId, rawInput)
+  if (!prepared.ok) return prepared
+  return applySteamLink(memberId, prepared.prepared, options)
+}
 
-  // 소유권 증명을 하지 않으므로 선점만 막는다. 유니크 인덱스와 이중 방어.
-  const { data: taken, error: takenError } = await supabaseService
+/** prepareSteamLink 결과를 멤버 행에 기록하고 1명 온디맨드 동기화한다. */
+export async function applySteamLink(
+  memberId: string,
+  prepared: PreparedSteamLink,
+  options: SteamLinkOptions = {},
+): Promise<SteamLinkResult> {
+  const { steamId64, persona, avatar, visibility } = prepared
+
+  const { data: current, error: currentError } = await supabaseService
     .schema('public')
     .from('members')
-    .select('id')
-    .eq('steam_id64', steamId64)
-    .neq('id', memberId)
+    .select('id, steam_id64')
+    .eq('id', memberId)
     .maybeSingle()
 
-  if (takenError) return { ok: false, status: 500, message: takenError.message }
-  if (taken) return { ok: false, status: 409, message: TAKEN_MESSAGE }
-
-  let persona: string | null = null
-  let avatar: string | null = null
-  let visibility: number | null = null
-  try {
-    const [summary] = await fetchPlayerSummaries([steamId64])
-    if (!summary) return { ok: false, status: 400, message: '스팀에서 해당 계정을 찾을 수 없습니다.' }
-    persona = summary.personaname || null
-    avatar = summary.avatarfull || null
-    visibility = summary.communityvisibilitystate
-  } catch (e) {
-    return { ok: false, status: 502, message: e instanceof Error ? e.message : '스팀 조회에 실패했습니다.' }
-  }
+  if (currentError) return { ok: false, status: 500, message: currentError.message }
+  if (!current) return { ok: false, status: 404, message: '멤버 정보를 찾을 수 없습니다.' }
 
   const changed = current.steam_id64 !== null && current.steam_id64 !== steamId64
 
@@ -149,6 +195,14 @@ export async function linkSteam(
 export async function unlinkSteam(
   memberId: string,
 ): Promise<{ ok: true; message: string } | { ok: false; status: number; message: string }> {
+  // ★ 불변식: 멤버는 라이엇 또는 스팀 중 최소 1개를 가진다. 스팀이 마지막 연결 수단이면 해제를 거부한다
+  //   (라이엇 마지막 계정 삭제 409 와 대칭). 사용자·관리자 경로 모두 이 함수를 지나므로 여기 한 곳에서 막는다.
+  const riot = await memberHasRiotAccount(memberId)
+  if (!riot.ok) return { ok: false, status: 500, message: riot.message }
+  if (!riot.hasRiot) {
+    return { ok: false, status: 409, message: STEAM_LAST_LINK_MESSAGE }
+  }
+
   const { error: gamesError } = await supabaseService
     .schema('public')
     .from('steam_owned_games')

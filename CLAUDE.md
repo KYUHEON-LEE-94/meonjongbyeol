@@ -77,10 +77,12 @@ app/
     _components/LolClaimBoard.tsx  # 협곡 비관리자 본인 포지션 선점 보드 (Client)
   login/                        # 사용자 로그인 (Discord OAuth 버튼)
   auth/callback/route.ts        # OAuth 코드 교환 + discord_id ↔ user_id 연결
+  onboarding/                   # 첫 로그인 멤버 등록(MemberRegisterForm). "나중에 하기" 없음 — 멤버 행 없는 상태를 만들지 않는다
   profile/                      # 프로필 이미지·프레임 편집 + 라이엇 ID 자가 등록
-    MemberSelfForm.tsx          # 라이엇 ID 등록/수정 폼 + 계정 목록(최대 3, 추가/수정/삭제/대표지정)
+    MemberRegisterForm.tsx      # 첫 등록 폼: 닉네임 + 롤/스팀 카드 선택(선택한 쪽 필수, 다른 쪽 '선택 입력'). 온보딩·/profile 공용
+    MemberSelfForm.tsx          # 라이엇 ID 등록/수정 폼 + 계정 목록(최대 3, 추가/수정/삭제/대표지정). 스팀만 가입한 멤버는 라이엇 입력이 선택
   api/                          # API 라우트
-    me/member/route.ts          # 내 멤버 조회(GET) / 자가 등록·수정(POST, 세션 소유권 기반)
+    me/member/route.ts          # 내 멤버 조회(GET) / 자가 등록·수정(POST, 세션 소유권 기반). 라이엇 또는 `steam` 중 최소 1개
     me/riot-accounts/           # 내 라이엇 계정(최대 3) — 전부 세션 user_id로만 소유권 판정
       route.ts                  #   GET 목록 / POST 추가(빈 슬롯 최솟값, 23505→409)
       [id]/route.ts             #   PATCH 수정 / DELETE 삭제(마지막 1개는 409)
@@ -504,10 +506,28 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 
 `members.status`는 `'pending' | 'approved' | 'rejected'` 세 값만 가진다 (`MemberStatus`).
 
+**★ 라이엇 ID 또는 스팀 계정 중 최소 1개 필수 (2026-11-30, `scripts/sql/20261130_member_riot_optional.sql`).**
+사용자가 온보딩(`MemberRegisterForm`)에서 어느 쪽으로 등록할지 고른다(둘 다 가능).
+
+- `POST /api/me/member` 화이트리스트: `member_name` + (`riot_game_name`+`riot_tagline`) 와/또는 `steam`
+  (`parseSelfRegistrationInput`). 신규 등록에서 둘 다 없으면 400 `RIOT_OR_STEAM_REQUIRED_MESSAGE`. 라이엇은 반쪽 입력이면 400.
+- **스팀만 가입 → `members.riot_game_name/riot_tagline = null`**, riot_accounts 0행. 라이엇 경로(검증·인계·재승인·
+  ensurePrimaryAccount·mirror)는 라이엇이 있을 때만 그대로 탄다.
+- **외부 검증은 모든 DB 쓰기 전에** — `prepareSteamLink()`(정규화·선점·실존, DB 쓰기 0)로 먼저 검증하고 `applySteamLink()`로 기록.
+  스팀만 신규 가입에서 스팀 기록이 실패하면 **방금 만든 행만** 보상 삭제. discord 사전등록 행은 스팀을 먼저 기록(실패 시 행 무변경). 기존 행은 삭제 금지.
+- 라이엇까지 성공했는데 스팀만 실패하면 등록은 유지하고 메시지에 경고를 덧붙인다(행이 라이엇을 가지므로 불변식 유지).
+- 23502(not null) → 503 "마이그레이션 필요"(`isNotNullViolation`). SQL 미적용이면 스팀만 가입만 막히고 라이엇 가입은 정상.
+- **불변식 "하나는 남아야 한다":** `unlinkSteam()`(사용자·관리자 공용)은 `memberHasRiotAccount()`(members 캐시 OR riot_accounts 행)가
+  false 면 409 "라이엇 ID를 먼저 등록해야…". 라이엇 마지막 계정 삭제는 기존대로 409. DB CHECK 는 **두지 않는다**(기존·관리자 수동 행 보호).
+- 스팀만 가입 멤버의 라이엇 추가: `/profile` MemberSelfForm(라이엇 입력 선택) → member POST, 또는 riot-accounts POST(첫 계정).
+  둘 다 공개 노출값 변경이라 `REQUIRE_REAPPROVAL_ON_RIOT_ID_CHANGE` 로 approved → pending.
+- **동기화 제외:** `sync-all` 선정에 `riot_game_name is not null`, 승인 직후 동기화는 라이엇 없으면 생략(경고 없음),
+  수동 `members/[id]/sync` 는 400 안내. `/lol` 은 라이엇 없는 멤버를 렌더에서 제외. 관리자 화면은 "라이엇 미등록 · 스팀 페르소나" 표시.
+
 ```
-[사용자] /profile → MemberSelfForm → POST /api/me/member
+[사용자] /onboarding·/profile → MemberRegisterForm(첫 등록) | MemberSelfForm(수정) → POST /api/me/member
     → 대상 행은 오직 세션 user_id로 특정 (body의 id는 절대 신뢰하지 않음)
-    → member_name / riot_game_name / riot_tagline 3개 컬럼만 화이트리스트로 수용
+    → member_name / riot_game_name / riot_tagline / steam 만 화이트리스트로 수용
     → 항상 status='pending'. 승인된 멤버가 Riot ID를 바꿔도 pending 복귀
        (REQUIRE_REAPPROVAL_ON_RIOT_ID_CHANGE 상수로 제어 — 랭킹 조작 방지)
     → 이 폼이 다루는 Riot ID는 항상 **대표 계정**이다. ensurePrimaryAccount()로
@@ -964,3 +984,4 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
 | 2026-11-27 | 내전 라이브 MVP | `useCustomGamesRealtime`·`useGamePresence`·`HomeRecruitingGames`, `custom-games` 목록·상세, `20260912_custom_game_realtime.sql` | Realtime 재조회 트리거 · 번개(파생) · Presence 시청자 수. 컬럼 추가 없음 |
 | 2026-11-27 | 롤 협곡 포지션 선점 | `lol-teams/claim`, `lolSlots.ts`, `LolClaimBoard`, `useGamePresence` broadcast, `20260913_custom_game_lol_slot_claim.sql` | 확정 참가자 본인 슬롯 선점·관리자 저장 낙관적 동시성. 컬럼 추가 없음 |
 | 2026-11-28 | 관리자 계정 관리 | `MemberAccountsModal`, `/api/admin/members/[id]/{accounts,riot-accounts,steam}`, `lib/members/{riotAccountOps,steamLink,adminMemberOps}.ts`, `resolveSteamId` | 관리자가 멤버의 라이엇 계정·스팀 ID 조회/수정. 사용자 라우트와 로직 공유, 스팀 친구 코드 입력 지원 |
+| 2026-11-30 | 라이엇 또는 스팀 가입 | 온보딩·`MemberRegisterForm`, `POST /api/me/member`, `lib/members/steamLink.ts`, sync-all·approve·sync, `20261130_member_riot_optional.sql` | 라이엇 없이는 가입 불가하던 문제. 최소 1개 필수 + 스팀 해제 불변식 + 라이엇 미등록 동기화 제외 |

@@ -38,3 +38,11 @@ export function isCheckViolation(error: PgErrorLike): boolean {
 export function isMissingFunctionError(error: PgErrorLike): boolean {
   return error?.code === 'PGRST202' || error?.code === '42883'
 }
+
+/**
+ * 23502 = not_null_violation. 구버전 스키마 신호 — 예: members.riot_game_name 이 아직 NOT NULL 인데
+ * 스팀만으로 가입하려는 경우(20261130_member_riot_optional.sql 미적용). 500 대신 503 안내로 degrade.
+ */
+export function isNotNullViolation(error: PgErrorLike): boolean {
+  return error?.code === '23502'
+}

@@ -2,54 +2,30 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
-import MemberSelfForm from '@/app/profile/MemberSelfForm'
-import SteamLinkForm from '@/app/steam/SteamLinkForm'
-import { BTN_GHOST, BTN_PRIMARY } from '@/lib/ui/styles'
+import MemberRegisterForm from '@/app/profile/MemberRegisterForm'
+import { ALERT, BTN_PRIMARY, CARD, H2, MUTED } from '@/lib/ui/styles'
 
-type Step = 'riot' | 'steam'
-
+/**
+ * 첫 로그인 온보딩. 라이엇 ID 또는 스팀 계정 중 최소 1개로 멤버 등록을 마쳐야 한다.
+ * "나중에 하기"는 두지 않는다 — 멤버 행 없이 홈으로 보내면 스팀 연결·내전·관리자 승인 목록 어디에도
+ * 걸리지 않는 사실상 가입 불가 상태가 되고, 로그인할 때마다 온보딩이 반복됐다.
+ */
 export default function OnboardingClient() {
-  const router = useRouter()
-  const [step, setStep] = useState<Step>('riot')
+    const router = useRouter()
+    const [doneMessage, setDoneMessage] = useState<string | null>(null)
 
-  // 라이엇·스팀 모두 건너뛸 수 있다(사용자 결정). 완료/건너뛰기는 대시보드로.
-  const goToDashboard = () => {
-    router.push('/')
-  }
+    if (doneMessage) {
+        return (
+            <section className={`${CARD} p-6`}>
+                <h2 className={H2}>신청이 접수되었어요</h2>
+                <p className={`mt-1 ${MUTED}`}>관리자 승인 후 내전·스팀·랭킹 기능을 이용할 수 있어요.</p>
+                <div className={`mt-4 ${ALERT.ok}`}>{doneMessage}</div>
+                <button type="button" onClick={() => router.push('/')} className={`${BTN_PRIMARY} mt-6 w-full`}>
+                    홈으로 가기
+                </button>
+            </section>
+        )
+    }
 
-  return (
-    <div className="grid gap-6">
-      <div className="flex items-center gap-2 text-xs font-black tracking-widest uppercase text-subtle">
-        <span className={step === 'riot' ? 'text-brand-ink' : 'text-faint'}>1. 라이엇</span>
-        <span className="text-faint">→</span>
-        <span className={step === 'steam' ? 'text-brand-ink' : 'text-faint'}>2. 스팀</span>
-      </div>
-
-      {step === 'riot' ? (
-        <>
-          <MemberSelfForm
-            initial={null}
-            status={null}
-            rejectedReason={null}
-            accounts={[]}
-            migrationRequired={false}
-            onRegistered={() => setStep('steam')}
-          />
-          <button type="button" onClick={goToDashboard} className={`${BTN_GHOST} w-full`}>
-            라이엇 등록은 나중에 하기
-          </button>
-        </>
-      ) : (
-        <>
-          <div className="rounded-2xl border border-ok/20 bg-ok/5 p-4 text-sm font-bold text-ok-ink">
-            라이엇 등록이 접수되었어요. 관리자 승인 후 롤 랭킹에 표시됩니다. 이어서 스팀 계정도 연결해볼까요?
-          </div>
-          <SteamLinkForm />
-          <button type="button" onClick={goToDashboard} className={`${BTN_PRIMARY} w-full`}>
-            완료하고 시작하기
-          </button>
-        </>
-      )}
-    </div>
-  )
+    return <MemberRegisterForm onRegistered={setDoneMessage} />
 }

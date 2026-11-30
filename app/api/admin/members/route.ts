@@ -80,7 +80,7 @@ export async function GET(req: Request) {
       .schema('public')
       .from('members')
       .select(
-        `id, member_name, riot_game_name, riot_tagline, status, rejected_reason, requested_at, approved_at, created_at, last_synced_at, user_id, discord_id, lol_tier, lol_rank, lol_league_points, lol_synced_at, sync_status, last_sync_error, last_sync_finished_at${avatarColumns}`,
+        `id, member_name, riot_game_name, riot_tagline, steam_persona, steam_id64, status, rejected_reason, requested_at, approved_at, created_at, last_synced_at, user_id, discord_id, lol_tier, lol_rank, lol_league_points, lol_synced_at, sync_status, last_sync_error, last_sync_finished_at${avatarColumns}`,
       )
       .order('created_at', { ascending: false })
 
@@ -100,6 +100,9 @@ export async function GET(req: Request) {
     member_name: m.member_name,
     riot_game_name: m.riot_game_name,
     riot_tagline: m.riot_tagline,
+    // 스팀만으로 가입한 멤버(riot_* null)의 식별 표시용.
+    steam_persona: m.steam_persona,
+    has_steam: Boolean(m.steam_id64),
     status: m.status,
     rejected_reason: m.rejected_reason,
     requested_at: m.requested_at,

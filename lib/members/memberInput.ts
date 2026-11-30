@@ -95,9 +95,64 @@ export function parseMemberInput(body: unknown): ParseResult {
   return { ok: true, value: { member_name, riot_game_name, riot_tagline } }
 }
 
-export function isSameRiotId(a: RiotIdInput, b: RiotIdInput) {
+export const RIOT_OR_STEAM_REQUIRED_MESSAGE = '라이엇 ID 또는 스팀 계정 중 하나는 입력해 주세요.'
+
+/** 스팀 입력 원문 상한. lib/steam/resolveSteamId.ts 의 STEAM_INPUT_MAX 와 같은 값(그쪽은 server-only). */
+export const STEAM_INPUT_RAW_MAX = 200
+
+export type SelfRegistrationInput = {
+  member_name: string
+  /** 게임명·태그라인 둘 다 비면 null. 한쪽만 있으면 파서가 400 으로 거절한다. */
+  riot: RiotIdInput | null
+  /** 스팀 입력 원문(SteamID64·프로필 URL·커스텀 URL·친구 코드). 정규화는 resolveSteamId 가 한다. */
+  steam: string | null
+}
+
+/**
+ * 사용자 자가 등록(POST /api/me/member) 전용 파서.
+ * 라이엇·스팀은 각각 선택이다. "둘 중 하나는 필수" 판정은 라우트가 한다
+ * (기존 멤버의 닉네임만 수정하는 경우처럼 둘 다 비어도 되는 맥락이 있기 때문).
+ * 화이트리스트 키(member_name/riot_game_name/riot_tagline/steam)만 읽는다.
+ */
+export function parseSelfRegistrationInput(
+  body: unknown,
+): { ok: true; value: SelfRegistrationInput } | { ok: false; message: string } {
+  const source = (body ?? {}) as Record<string, unknown>
+  const asString = (v: unknown) => (typeof v === 'string' ? v : '')
+
+  const member_name = asString(source.member_name).trim()
+  const riot_game_name = asString(source.riot_game_name).trim()
+  const riot_tagline = asString(source.riot_tagline).trim().replace(/^#/, '')
+  const steamRaw = asString(source.steam).trim()
+
+  if (!member_name) {
+    return { ok: false, message: '단톡방 아이디를 입력해주세요.' }
+  }
+  if (member_name.length > MEMBER_NAME_MAX) {
+    return { ok: false, message: `단톡방 아이디는 ${MEMBER_NAME_MAX}자 이하여야 합니다.` }
+  }
+
+  let riot: RiotIdInput | null = null
+  if (riot_game_name || riot_tagline) {
+    const parsedRiot = parseRiotAccountInput({ riot_game_name, riot_tagline })
+    if (!parsedRiot.ok) return parsedRiot
+    riot = parsedRiot.value
+  }
+
+  if (steamRaw.length > STEAM_INPUT_RAW_MAX) {
+    return { ok: false, message: `스팀 입력은 ${STEAM_INPUT_RAW_MAX}자 이하여야 합니다.` }
+  }
+
+  return { ok: true, value: { member_name, riot, steam: steamRaw || null } }
+}
+
+/** b 는 null 허용 — 스팀만으로 가입한 멤버는 members.riot_* 가 null 이다(null 이면 항상 "다름"). */
+export function isSameRiotId(
+  a: RiotIdInput,
+  b: { riot_game_name: string | null; riot_tagline: string | null },
+) {
   return (
-    a.riot_game_name.toLowerCase() === b.riot_game_name.toLowerCase() &&
-    a.riot_tagline.toLowerCase() === b.riot_tagline.toLowerCase()
+    a.riot_game_name.toLowerCase() === (b.riot_game_name ?? '').toLowerCase() &&
+    a.riot_tagline.toLowerCase() === (b.riot_tagline ?? '').toLowerCase()
   )
 }

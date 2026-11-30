@@ -74,6 +74,8 @@ export default function MemberSelfForm({
     const [addOpen, setAddOpen] = useState(false)
 
     const isApproved = status === 'approved'
+    // 스팀만으로 가입한 멤버(라이엇 미등록). 라이엇 입력은 선택이고, 비워 두면 닉네임만 저장된다.
+    const riotOptional = Boolean(initial) && !initial?.riot_game_name
     const canAdd = accounts.length > 0 && accounts.length < MAX_RIOT_ACCOUNTS
     const isLastAccount = accounts.length <= 1
 
@@ -172,10 +174,12 @@ export default function MemberSelfForm({
             <div className="flex items-start justify-between gap-4">
                 <div>
                     <h2 className="text-lg font-extrabold text-fg">
-                        {initial ? '내 라이엇 계정' : '멤버 등록 신청'}
+                        {riotOptional ? '내 계정 정보' : initial ? '내 라이엇 계정' : '멤버 등록 신청'}
                     </h2>
                     <p className="mt-1 text-sm text-muted">
-                        {initial
+                        {riotOptional
+                            ? '스팀 계정으로 가입했어요. 라이엇 ID를 추가하면 롤 랭킹에도 참여할 수 있어요.'
+                            : initial
                             ? `라이엇 계정은 최대 ${MAX_RIOT_ACCOUNTS}개까지 등록할 수 있고, 랭킹에는 대표 계정만 표시돼요.`
                             : '단톡방 아이디와 라이엇 ID를 입력하면 관리자 승인 후 랭킹에 등록돼요.'}
                     </p>
@@ -416,7 +420,7 @@ export default function MemberSelfForm({
 
                 <div className="space-y-1.5">
                     <label className="block text-xs font-black text-muted tracking-widest uppercase">
-                        라이엇 게임명
+                        라이엇 게임명{riotOptional && ' (선택)'}
                     </label>
                     <input
                         type="text"
@@ -424,13 +428,13 @@ export default function MemberSelfForm({
                         onChange={(e) => setRiotGameName(e.target.value)}
                         maxLength={RIOT_GAME_NAME_MAX}
                         className={inputCls}
-                        required
+                        required={!riotOptional}
                     />
                 </div>
 
                 <div className="space-y-1.5">
                     <label className="block text-xs font-black text-muted tracking-widest uppercase">
-                        태그라인
+                        태그라인{riotOptional && ' (선택)'}
                     </label>
                     <div className="flex items-center gap-2">
                         <span className="text-subtle font-bold">#</span>
@@ -441,10 +445,10 @@ export default function MemberSelfForm({
                             maxLength={RIOT_TAGLINE_MAX}
                             className={inputCls}
                             placeholder="KR1"
-                            required
+                            required={!riotOptional}
                         />
                     </div>
-                    <p className="text-[11px] text-faint">영문/숫자 2~10자</p>
+                    <p className="text-[11px] text-subtle">영문/숫자 2~10자</p>
                 </div>
 
                 {!initial && (
@@ -458,10 +462,16 @@ export default function MemberSelfForm({
                     disabled={loading}
                     className="w-full py-3 rounded-xl text-sm font-black text-white bg-brand hover:bg-brand/90 disabled:opacity-50 transition-all"
                 >
-                    {loading ? '처리 중...' : initial ? '정보 수정 신청' : '등록 신청하기'}
+                    {loading ? '처리 중...' : riotOptional ? '정보 저장' : initial ? '정보 수정 신청' : '등록 신청하기'}
                 </button>
 
-                {isApproved && (
+                {isApproved && riotOptional && (
+                    <p className="text-[11px] text-subtle text-center">
+                        라이엇 ID를 추가하면 관리자 확인을 위해 승인 대기 상태로 돌아가요.
+                    </p>
+                )}
+
+                {isApproved && !riotOptional && (
                     <p className="text-[11px] text-subtle text-center">
                         대표 계정의 라이엇 ID를 변경하면 승인 대기 상태로 돌아가고 랭킹에서 일시적으로 제외됩니다.
                     </p>

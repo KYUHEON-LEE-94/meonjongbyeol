@@ -11,6 +11,7 @@ import { CARD, CONTAINER, SHELL } from '@/lib/ui/styles'
 import HeroBanner from '@/app/components/ui/HeroBanner'
 import ProfileChecklist from '@/app/components/ProfileChecklist'
 import ProfileCustomization from './ProfileCustomization'
+import ProfileRegisterSection from './ProfileRegisterSection'
 
 export const dynamic = 'force-dynamic'
 
@@ -30,8 +31,9 @@ const SELECT_COLUMNS = `
 type ProfileMemberRow = {
     id: string
     member_name: string
-    riot_game_name: string
-    riot_tagline: string
+    /** 스팀만으로 가입한 멤버는 null (20261130_member_riot_optional.sql). */
+    riot_game_name: string | null
+    riot_tagline: string | null
     status: MemberStatus
     rejected_reason: string | null
     user_id: string | null
@@ -137,7 +139,9 @@ export default async function ProfilePage() {
                             member={{
                                 id: member.id,
                                 member_name: member.member_name,
-                                riot_id: `${member.riot_game_name}#${member.riot_tagline}`,
+                                riot_id: member.riot_game_name
+                                    ? `${member.riot_game_name}#${member.riot_tagline ?? ''}`
+                                    : '라이엇 ID 미등록',
                                 discord_avatar_url: member.discord_avatar_url ?? null,
                                 profile_frame_path: member.profile_frame_path,
                                 profile_updated_at: member.profile_updated_at,
@@ -152,8 +156,8 @@ export default async function ProfilePage() {
                               <MemberSelfForm
                                 initial={{
                                   member_name: member.member_name,
-                                  riot_game_name: member.riot_game_name,
-                                  riot_tagline: member.riot_tagline,
+                                  riot_game_name: member.riot_game_name ?? '',
+                                  riot_tagline: member.riot_tagline ?? '',
                                 }}
                                 status={status}
                                 rejectedReason={member.rejected_reason}
@@ -167,17 +171,22 @@ export default async function ProfilePage() {
                     ) : (
                         <>
                           <ProfileChecklist />
-                          <MemberSelfForm
-                            initial={member ? {
-                              member_name: member.member_name,
-                              riot_game_name: member.riot_game_name,
-                              riot_tagline: member.riot_tagline,
-                            } : null}
-                            status={status}
-                            rejectedReason={member?.rejected_reason ?? null}
-                            accounts={accounts}
-                            migrationRequired={migrationRequired}
-                          />
+                          {member ? (
+                            <MemberSelfForm
+                              initial={{
+                                member_name: member.member_name,
+                                riot_game_name: member.riot_game_name ?? '',
+                                riot_tagline: member.riot_tagline ?? '',
+                              }}
+                              status={status}
+                              rejectedReason={member.rejected_reason}
+                              accounts={accounts}
+                              migrationRequired={migrationRequired}
+                            />
+                          ) : (
+                            // 멤버 행이 없으면(온보딩 이탈 등) 첫 등록 폼 — 라이엇 또는 스팀 중 최소 1개.
+                            <ProfileRegisterSection />
+                          )}
                           <section className={`${CARD} p-6`}>
                               <div className="text-fg font-extrabold">프로필 꾸미기</div>
                               <p className="mt-2 text-sm text-muted">관리자 승인이 완료되면 칭호와 꾸미기 설정이 열려요.</p>

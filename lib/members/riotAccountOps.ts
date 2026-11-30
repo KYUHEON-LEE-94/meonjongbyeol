@@ -146,9 +146,17 @@ export async function addRiotAccount(ctx: RiotOpCtx, body: unknown): Promise<Rio
   }
 
   // 부계정 추가는 status를 건드리지 않는다(공개 노출값이 바뀌지 않으므로 심사 대상이 아니다).
+  // 단 계정이 0개였던 멤버(스팀만으로 가입)의 첫 계정은 곧바로 대표가 되어 랭킹에 노출되므로
+  // 대표 Riot ID 변경과 같은 재승인 정책을 탄다(캐시 갱신과 짝으로).
+  let backToPending: boolean | undefined
   if (isFirst) {
     const failed = await mirrorOrFail(ctx.memberId)
     if (failed) return failed
+    if (shouldReapprove(ctx, REQUIRE_REAPPROVAL_ON_RIOT_ID_CHANGE)) {
+      const pendingError = await markMemberPending(ctx.memberId)
+      if (pendingError) return { ok: false, status: 500, message: pendingError }
+      backToPending = true
+    }
     revalidatePath('/lol')
     revalidatePath('/')
   }
@@ -158,7 +166,10 @@ export async function addRiotAccount(ctx: RiotOpCtx, body: unknown): Promise<Rio
     ok: true,
     accountId: created.id,
     primaryChanged: isFirst,
-    message: '라이엇 계정을 추가했습니다. 다음 동기화에서 랭크가 반영돼요.',
+    ...(backToPending ? { backToPending } : {}),
+    message: backToPending
+      ? '라이엇 계정을 추가했습니다. 관리자 승인 후 랭킹에 표시돼요.'
+      : '라이엇 계정을 추가했습니다. 다음 동기화에서 랭크가 반영돼요.',
   }
 }
 

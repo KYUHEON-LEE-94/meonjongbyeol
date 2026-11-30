@@ -33,8 +33,8 @@ export type Member = {
   user_id: string | null
   discord_id: string | null
   member_name: string
-  riot_game_name: string
-  riot_tagline: string
+  riot_game_name: string | null
+  riot_tagline: string | null
   riot_puuid: string | null
   tft_summoner_id: string | null
   tft_recent5: string | null

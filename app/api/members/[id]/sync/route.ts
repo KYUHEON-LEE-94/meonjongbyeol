@@ -5,6 +5,7 @@ import { getViewerMember, isApprovedMember } from '@/lib/customGames/authorize'
 import { syncOneMember, STUCK_RUNNING_MINUTES } from '@/lib/sync/syncMember'
 import { doSyncMember } from '@/lib/sync/doSyncMember'
 import { writeSyncLog } from '@/lib/sync/writeSyncLog'
+import { memberHasRiotAccount } from '@/lib/members/primaryAccount'
 
 const MIN_SYNC_INTERVAL_SEC = Number(process.env.MIN_SYNC_INTERVAL_SEC ?? '300')
 
@@ -38,6 +39,15 @@ export async function POST(
   const isOwnMember = member.user_id !== null && member.user_id === viewer.userId
   if (!isOwnMember && !viewer.isAdmin && !isApprovedMember(viewer)) {
     return NextResponse.json({ ok: false, error: 'Forbidden' }, { status: 403 })
+  }
+
+  // 스팀만으로 가입한 멤버는 동기화할 라이엇 계정이 없다(쿨다운·재시도 슬롯을 쓰지 않고 바로 안내).
+  const riot = await memberHasRiotAccount(memberId)
+  if (riot.ok && !riot.hasRiot) {
+    return NextResponse.json(
+      { ok: false, error: '라이엇 ID가 등록되지 않은 멤버입니다. 프로필에서 라이엇 ID를 먼저 등록해주세요.' },
+      { status: 400 },
+    )
   }
 
   const now = Date.now()

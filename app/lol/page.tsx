@@ -102,7 +102,8 @@ export default async function LolPage() {
 
   if (error) console.error('Supabase error:', error)
 
-  const members = (data ?? []) as LolMember[]
+  // 스팀만으로 가입한 멤버(라이엇 미등록)는 롤 랭킹 대상이 아니다.
+  const members = ((data ?? []) as LolMember[]).filter((m) => m.riot_game_name)
   const titlesByMember = await getEquippedTitlesByMemberIds(members.map((m) => m.id))
   // 언랭(데이터 없음)은 compareRank 가 999 로 취급해 자동으로 최하단에 정렬된다.
   const sorted = [...members].sort((a, b) =>

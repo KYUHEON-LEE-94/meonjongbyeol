@@ -4,6 +4,7 @@ import { requireAdmin } from '@/app/lib/isAdmin'
 import { syncOneMember } from '@/lib/sync/syncMember'
 import { doSyncMember } from '@/lib/sync/doSyncMember'
 import { writeSyncLog } from '@/lib/sync/writeSyncLog'
+import { memberHasRiotAccount } from '@/lib/members/primaryAccount'
 
 export const dynamic = 'force-dynamic'
 
@@ -50,6 +51,17 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   revalidatePath('/lol')
   revalidatePath('/')
   revalidatePath('/admin/members/control')
+
+  // 스팀만으로 가입한 멤버(라이엇 미등록)는 동기화할 계정이 없다 → 경고 없이 승인만 완료.
+  const riot = await memberHasRiotAccount(memberId)
+  if (riot.ok && !riot.hasRiot) {
+    return NextResponse.json({
+      ok: true,
+      memberId,
+      message: '승인이 완료되었습니다. (라이엇 미등록 — 랭크 동기화 생략)',
+      syncWarning: null,
+    })
+  }
 
   // 승인 자체는 이미 확정됐으므로 Riot 동기화 실패는 경고로만 돌려준다(롤백하지 않음).
   const t0 = Date.now()

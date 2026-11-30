@@ -59,7 +59,7 @@ export default async function OnboardingPage() {
           kicker="Welcome"
           title="먼종별에 오신 걸 환영해요"
           priority
-          description="라이엇 ID와 스팀 계정을 등록하면 롤 랭킹과 함께 할 스팀 게임을 볼 수 있어요. 둘 다 나중에 해도 괜찮아요."
+          description="라이엇 ID 또는 스팀 계정 중 하나는 꼭 필요해요. 등록하면 관리자 승인 후 롤 랭킹·함께 할 스팀 게임·내전을 이용할 수 있어요."
           className="mb-8"
         />
 

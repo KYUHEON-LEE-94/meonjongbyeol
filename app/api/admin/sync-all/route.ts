@@ -103,6 +103,8 @@ async function runSyncAll(params: {
       .from('members')
       .select('id, member_name, last_synced_at, sync_status')
       .neq('status', 'rejected')
+      // 스팀만으로 가입한 멤버(라이엇 미등록)는 동기화할 계정이 없다. 넣으면 매 크론마다 failed 로 쌓인다.
+      .not('riot_game_name', 'is', null)
       .or(`${caseFresh},${caseFailed},${caseStuck}`)
       .order('last_sync_started_at', { ascending: true, nullsFirst: true })
       .order('id', { ascending: true })

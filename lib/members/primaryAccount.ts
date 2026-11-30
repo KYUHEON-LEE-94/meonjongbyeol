@@ -278,3 +278,36 @@ export async function ensurePrimaryAccount(
   }
   return { ok: true }
 }
+
+/**
+ * 이 멤버에게 라이엇 계정이 하나라도 있는가.
+ * members.riot_game_name(대표 캐시) **또는** riot_accounts 행으로 판정한다 —
+ * 캐시가 어긋난 행(관리자 수동 등록·마이그레이션 이전 행)도 안전하게 "있음"으로 본다.
+ * riot_accounts 테이블 부재(마이그레이션 미적용)는 캐시만으로 판정한다.
+ *
+ * 용도: "라이엇 또는 스팀 중 하나는 남아야 한다" 불변식(스팀 해제 409), 라이엇 미등록 멤버의 동기화 생략.
+ */
+export async function memberHasRiotAccount(
+  memberId: string,
+): Promise<{ ok: true; hasRiot: boolean } | { ok: false; message: string }> {
+  const { data: member, error } = await supabaseAdmin
+    .from('members')
+    .select('riot_game_name')
+    .eq('id', memberId)
+    .maybeSingle()
+
+  if (error) return { ok: false, message: error.message }
+  if (!member) return { ok: true, hasRiot: false }
+  if (member.riot_game_name) return { ok: true, hasRiot: true }
+
+  const { count, error: countError } = await supabaseAdmin
+    .from('riot_accounts')
+    .select('id', { count: 'exact', head: true })
+    .eq('member_id', memberId)
+
+  if (countError) {
+    if (isMissingTableError(countError)) return { ok: true, hasRiot: false }
+    return { ok: false, message: countError.message }
+  }
+  return { ok: true, hasRiot: (count ?? 0) > 0 }
+}

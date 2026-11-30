@@ -7,8 +7,8 @@ import type { MemberStatus } from '@/types/supabase'
 export type MyMember = {
   id: string
   member_name: string
-  riot_game_name: string
-  riot_tagline: string
+  riot_game_name: string | null
+  riot_tagline: string | null
   status: MemberStatus
 }
 
@@ -59,8 +59,8 @@ export async function getMyMember(): Promise<
 function toMyMember(row: {
   id: string
   member_name: string
-  riot_game_name: string
-  riot_tagline: string
+  riot_game_name: string | null
+  riot_tagline: string | null
   status: MemberStatus
 }): MyMember {
   return {
