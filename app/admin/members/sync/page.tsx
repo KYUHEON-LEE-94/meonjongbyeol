@@ -5,10 +5,15 @@ import { useRouter } from 'next/navigation'
 import { Spinner } from '@/app/components/Spinner'
 import type { MemberStatus } from '@/types/supabase'
 import { compareRank } from '@/lib/constants/tierOrder'
+import { resolveAvatarUrl } from '@/lib/members/avatar'
 import EmptyState from '@/app/components/ui/EmptyState'
+import MemberAvatar from '@/app/components/MemberAvatar'
 import { ALERT, BADGE, BTN_PRIMARY, BTN_SM_GHOST, CARD, INPUT, PILL, PILL_ACTIVE, TABLE, TD, TH, TR } from '@/lib/ui/styles'
 import AdminPageHeader from '../../_components/AdminPageHeader'
 import AdminStat from '../../_components/AdminStat'
+import AdminSearchInput from '../../_components/AdminSearchInput'
+import AdminPagination, { ADMIN_PAGE_SIZE } from '../../_components/AdminPagination'
+import { formatKst, timeAgo } from '../../_components/adminTime'
 
 type MemberRow = {
   id: string
@@ -26,14 +31,18 @@ type MemberRow = {
   last_synced_at: string | null
   login_linked: boolean
   discord_registered: boolean
+  discord_avatar_url: string | null
 }
 
 const MAX_SYNC_ALL_ROUNDS = 50
 
 type Banner = { tone: 'error' | 'success' | 'warn'; msg: string }
-type StatusFilter = 'all' | 'pending' | 'approved' | 'rejected'
-type LoginFilter = 'all' | 'linked' | 'unlinked'
-type SortKey = 'tier' | 'recent' | 'name'
+type SyncFilter = 'all' | 'failed' | 'running' | 'success' | 'no_riot'
+type SortKey = 'stale' | 'tier' | 'name'
+
+const SYNC_FILTERS: [SyncFilter, string][] = [
+  ['all', '전체'], ['failed', '실패'], ['running', '진행 중'], ['success', '성공'], ['no_riot', '라이엇 미등록'],
+]
 
 // ─── 티어 스타일 (도메인 색 — 로컬 상수 유지) ────────────────────────────────
 
@@ -51,10 +60,10 @@ const TIER_BADGE: Record<string, { text: string; bg: string; dot: string }> = {
   IRON:        { text: 'text-muted',    bg: 'bg-subtle/10 border border-subtle/20',      dot: 'bg-subtle'    },
 }
 
-const STATUS_BADGE: Record<MemberStatus, { label: string; cls: string }> = {
-  pending:  { label: '대기', cls: BADGE.warn },
-  approved: { label: '승인', cls: BADGE.ok },
-  rejected: { label: '거절', cls: BADGE.danger },
+const SYNC_BADGE: Record<string, { label: string; cls: string }> = {
+  success: { label: '성공', cls: BADGE.ok },
+  failed:  { label: '실패', cls: BADGE.danger },
+  running: { label: '진행 중', cls: BADGE.brand },
 }
 
 function TierBadge({
@@ -72,30 +81,60 @@ function TierBadge({
   )
 }
 
-function StatusBadge({ status }: { status: MemberStatus }) {
-  const s = STATUS_BADGE[status]
-  return <span className={s.cls}>{s.label}</span>
+function MemberCell({ m }: { m: MemberRow }) {
+  return (
+      <div className="flex min-w-0 items-center gap-3">
+        <MemberAvatar
+            src={m.login_linked ? resolveAvatarUrl(m) : null}
+            name={m.member_name}
+            size={36}
+            className="h-9 w-9 shrink-0 rounded-full bg-surface-2 text-sm font-bold text-subtle"
+        />
+        <div className="flex min-w-0 items-center gap-1.5">
+          <span className="truncate font-bold text-fg">{m.member_name}</span>
+          {m.status === 'pending' && <span className={BADGE.warn}>대기</span>}
+          {m.status === 'rejected' && <span className={BADGE.danger}>거절</span>}
+        </div>
+      </div>
+  )
 }
 
-function LoginBadge({ linked, discord }: { linked: boolean; discord: boolean }) {
-  if (linked) {
-    return <span className={BADGE.info}>로그인 연결됨</span>
-  }
-  if (discord) {
-    return <span className={BADGE.brand}>Discord 사전등록</span>
-  }
-  return <span className={BADGE.neutral}>미로그인</span>
+function RiotId({ m }: { m: MemberRow }) {
+  if (!m.riot_game_name) return <span className="text-xs text-subtle">라이엇 미등록</span>
+  return (
+      <span className="block truncate text-sm text-muted">
+        {m.riot_game_name}<span className="text-subtle">#{m.riot_tagline}</span>
+      </span>
+  )
 }
 
-function SyncFailBadge() {
-  return <span className={BADGE.danger}>동기화 실패</span>
+function SyncState({ m }: { m: MemberRow }) {
+  const badge = m.riot_game_name
+      ? SYNC_BADGE[m.sync_status ?? ''] ?? { label: '대기', cls: BADGE.neutral }
+      : { label: '대상 아님', cls: BADGE.neutral }
+  return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className={badge.cls}>{badge.label}</span>
+        <span className="whitespace-nowrap text-xs tabular-nums text-subtle" title={m.last_synced_at ? `${formatKst(m.last_synced_at)} (KST)` : undefined}>
+          {timeAgo(m.last_synced_at)}
+        </span>
+      </div>
+  )
 }
 
-function formatSyncTime(iso: string | null): string {
-  if (!iso) return '-'
-  return new Date(iso).toLocaleString('ko-KR', {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-  })
+function SkeletonRows() {
+  return (
+      <div className={`${CARD} space-y-1 p-3`} aria-busy="true" aria-label="멤버 목록 불러오는 중">
+        {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="flex items-center gap-3 px-2 py-3">
+              <div className="skeleton h-9 w-9 shrink-0 rounded-full" />
+              <div className="skeleton h-3 w-1/4 rounded-full" />
+              <div className="skeleton hidden h-3 w-1/5 rounded-full sm:block" />
+              <div className="skeleton ml-auto h-8 w-20 rounded-xl" />
+            </div>
+        ))}
+      </div>
+  )
 }
 
 // ─── 메인 컴포넌트 ────────────────────────────────────────────────────────────
@@ -109,11 +148,10 @@ export default function AdminMemberSyncPage() {
   const [syncAllLoading, setSyncAllLoading] = useState(false)
   const [banner,         setBanner]         = useState<Banner | null>(null)
 
-  const [search,       setSearch]       = useState('')
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
-  const [loginFilter,  setLoginFilter]  = useState<LoginFilter>('all')
-  const [failedOnly,   setFailedOnly]   = useState(false)
-  const [sortKey,      setSortKey]      = useState<SortKey>('tier')
+  const [search,     setSearch]     = useState('')
+  const [syncFilter, setSyncFilter] = useState<SyncFilter>('all')
+  const [sortKey,    setSortKey]    = useState<SortKey>('stale')
+  const [page,       setPage]       = useState(1)
 
   const showMsg = (tone: Banner['tone'], msg: string) => {
     setBanner({ tone, msg })
@@ -213,8 +251,7 @@ export default function AdminMemberSyncPage() {
     return members.reduce(
         (acc, m) => {
           acc.total += 1
-          acc[m.status] += 1
-          if (!m.login_linked) acc.unlinked += 1
+          if (!m.riot_game_name) acc.noRiot += 1
           if (m.sync_status === 'failed') acc.failed += 1
           if (m.sync_status === 'success') acc.success += 1
           if (m.sync_status === 'running') acc.running += 1
@@ -223,26 +260,36 @@ export default function AdminMemberSyncPage() {
           }
           return acc
         },
-        { total: 0, pending: 0, approved: 0, rejected: 0, unlinked: 0, failed: 0, success: 0, running: 0, lastSync: null as string | null },
+        { total: 0, noRiot: 0, failed: 0, success: 0, running: 0, lastSync: null as string | null },
     )
   }, [members])
 
+  const filterCount: Record<SyncFilter, number> = {
+    all: summary.total,
+    failed: summary.failed,
+    running: summary.running,
+    success: summary.success,
+    no_riot: summary.noRiot,
+  }
+
   // ─── 검색 / 필터 / 정렬 ──────────────────────────────────────────────────────
   const visible = useMemo(() => {
-    const term = search.trim()
-    let list = members.filter((m) => {
-      if (statusFilter !== 'all' && m.status !== statusFilter) return false
-      if (loginFilter === 'linked' && !m.login_linked) return false
-      if (loginFilter === 'unlinked' && m.login_linked) return false
-      if (failedOnly && m.sync_status !== 'failed') return false
-      if (term && !(m.member_name.includes(term) || (m.riot_game_name ?? '').includes(term))) return false
+    const term = search.trim().toLowerCase()
+    const list = members.filter((m) => {
+      if (syncFilter === 'no_riot' && m.riot_game_name) return false
+      if ((syncFilter === 'failed' || syncFilter === 'running' || syncFilter === 'success') && m.sync_status !== syncFilter) return false
+      if (term && !(m.member_name.toLowerCase().includes(term) || (m.riot_game_name ?? '').toLowerCase().includes(term))) return false
       return true
     })
 
-    list = [...list].sort((a, b) => {
+    return [...list].sort((a, b) => {
       if (sortKey === 'name') return a.member_name.localeCompare(b.member_name, 'ko')
-      if (sortKey === 'recent') {
-        return (b.last_synced_at ?? '').localeCompare(a.last_synced_at ?? '')
+      if (sortKey === 'stale') {
+        // 처리할 대상(오래 동기화 안 된 라이엇 멤버)이 위로. 라이엇 미등록은 동기화 대상이 아니라 맨 아래.
+        if (!a.riot_game_name !== !b.riot_game_name) return a.riot_game_name ? -1 : 1
+        const diff = (a.last_synced_at ?? '').localeCompare(b.last_synced_at ?? '')
+        if (diff !== 0) return diff
+        return a.member_name.localeCompare(b.member_name, 'ko')
       }
       // tier: 롤 솔로랭크 내림차순, 동점이면 이름
       const diff = compareRank(
@@ -252,9 +299,11 @@ export default function AdminMemberSyncPage() {
       if (diff !== 0) return diff
       return a.member_name.localeCompare(b.member_name, 'ko')
     })
+  }, [members, search, syncFilter, sortKey])
 
-    return list
-  }, [members, search, statusFilter, loginFilter, failedOnly, sortKey])
+  const totalPages = Math.max(1, Math.ceil(visible.length / ADMIN_PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+  const pageRows = visible.slice((safePage - 1) * ADMIN_PAGE_SIZE, safePage * ADMIN_PAGE_SIZE)
 
   if (!ready)
     return (
@@ -264,7 +313,31 @@ export default function AdminMemberSyncPage() {
         </div>
     )
 
-  const selectCls = `${INPUT} w-auto! py-2!`
+  const renderSyncButton = (m: MemberRow) => {
+    const isSyncing = syncingId === m.id
+    return (
+        // 비활성 버튼은 pointer-events 가 꺼져 title 이 안 뜨므로 래퍼에 툴팁을 단다.
+        <span className="inline-flex shrink-0" title={m.riot_game_name ? undefined : '라이엇 ID가 없어 동기화할 수 없습니다'}>
+          <button
+              type="button"
+              onClick={() => handleSync(m.id)}
+              disabled={!!syncingId || !m.riot_game_name}
+              aria-busy={isSyncing}
+              aria-label={`${m.member_name} 동기화`}
+              className={BTN_SM_GHOST}
+          >
+            {isSyncing ? (
+                <><Spinner size={3} /> 동기화 중</>
+            ) : (
+                <>
+                  <SyncIcon className="h-3 w-3" />
+                  동기화
+                </>
+            )}
+          </button>
+        </span>
+    )
+  }
 
   return (
       <div>
@@ -293,13 +366,23 @@ export default function AdminMemberSyncPage() {
         />
 
         {/* ── 상단 요약 ── */}
-        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-          <AdminStat label="총원" value={summary.total} hint={`승인 ${summary.approved} · 대기 ${summary.pending} · 거절 ${summary.rejected}`} />
-          <AdminStat label="동기화 성공" value={summary.success} tone="ok" />
-          <AdminStat label="동기화 실패" value={summary.failed} tone={summary.failed > 0 ? 'danger' : undefined} />
+        <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+          <AdminStat label="동기화 성공" value={summary.success} tone="ok" hint={`동기화 대상 ${summary.total - summary.noRiot}명`} />
+          <AdminStat
+              label="동기화 실패"
+              value={summary.failed}
+              tone={summary.failed > 0 ? 'danger' : undefined}
+              className={summary.failed > 0 ? 'ring-1 ring-danger/30' : ''}
+          />
           <AdminStat label="진행 중" value={summary.running} tone={summary.running > 0 ? 'brand' : undefined} />
-          <AdminStat label="로그인 미연결" value={summary.unlinked} tone={summary.unlinked > 0 ? 'warn' : undefined} />
-          <AdminStat label="마지막 동기화" value={formatSyncTime(summary.lastSync)} compact />
+          <AdminStat label="라이엇 미등록" value={summary.noRiot} hint="동기화 제외" />
+          <AdminStat
+              label="마지막 동기화"
+              value={timeAgo(summary.lastSync)}
+              hint={summary.lastSync ? `${formatKst(summary.lastSync)} KST` : undefined}
+              compact
+              className="col-span-2 sm:col-span-1"
+          />
         </div>
 
         {/* ── 알림 배너 ── */}
@@ -307,205 +390,118 @@ export default function AdminMemberSyncPage() {
             <div
                 role={banner.tone === 'error' ? 'alert' : 'status'}
                 aria-live={banner.tone === 'error' ? 'assertive' : 'polite'}
-                className={`mb-6 ${banner.tone === 'error' ? ALERT.error : banner.tone === 'warn' ? ALERT.warn : ALERT.ok}`}
+                className={`mb-4 ${banner.tone === 'error' ? ALERT.error : banner.tone === 'warn' ? ALERT.warn : ALERT.ok}`}
             >
               {banner.msg}
             </div>
         )}
 
-        {/* ── 검색 / 필터 / 정렬 ── */}
-        <div className="mb-4 flex flex-col gap-3 lg:flex-row lg:items-center">
-          <div className="relative flex-1">
-            <input
-                type="text"
-                placeholder="이름 · Riot ID 검색..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className={`${INPUT} pl-10!`}
-                aria-label="멤버 검색"
-            />
-            <svg className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-subtle" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
+        {/* ── 툴바 ── */}
+        <section className={`${CARD} mb-4 flex flex-col gap-3 p-4 lg:flex-row lg:items-center`} aria-label="멤버 검색·필터">
+          <AdminSearchInput
+              value={search}
+              onChange={(v) => { setSearch(v); setPage(1) }}
+              placeholder="이름 · 라이엇 ID"
+              label="멤버 검색"
+              className="lg:w-64"
+          />
+          <div className="flex flex-wrap gap-1.5" role="group" aria-label="동기화 상태 필터">
+            {SYNC_FILTERS.map(([key, label]) => (
+                <button
+                    key={key}
+                    type="button"
+                    aria-pressed={syncFilter === key}
+                    onClick={() => { setSyncFilter(key); setPage(1) }}
+                    className={`${syncFilter === key ? PILL_ACTIVE : PILL} min-h-9 gap-1.5 px-3.5 text-sm`}
+                >
+                  {label}
+                  <span className="tabular-nums opacity-80">{filterCount[key]}</span>
+                </button>
+            ))}
           </div>
+          <select
+              value={sortKey}
+              onChange={(e) => { setSortKey(e.target.value as SortKey); setPage(1) }}
+              aria-label="정렬 기준"
+              className={`${INPUT} w-auto! py-2! lg:ml-auto`}
+          >
+            <option value="stale">오래된 동기화순</option>
+            <option value="tier">티어순</option>
+            <option value="name">이름순</option>
+          </select>
+        </section>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as StatusFilter)} className={selectCls} aria-label="상태 필터">
-              <option value="all">상태 전체</option>
-              <option value="pending">대기</option>
-              <option value="approved">승인</option>
-              <option value="rejected">거절</option>
-            </select>
-            <select value={loginFilter} onChange={(e) => setLoginFilter(e.target.value as LoginFilter)} className={selectCls} aria-label="로그인 연결 필터">
-              <option value="all">연결 전체</option>
-              <option value="linked">연결됨</option>
-              <option value="unlinked">미연결</option>
-            </select>
-            <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className={selectCls} aria-label="정렬 기준">
-              <option value="tier">티어순</option>
-              <option value="recent">최근 동기화순</option>
-              <option value="name">이름순</option>
-            </select>
-            <label className={`${failedOnly ? PILL_ACTIVE : PILL} min-h-10 cursor-pointer select-none gap-2 px-4 text-sm`}>
-              <input type="checkbox" checked={failedOnly} onChange={(e) => setFailedOnly(e.target.checked)} className="accent-danger" />
-              실패만
-            </label>
-          </div>
-        </div>
-
-        {/* ── 로딩 ── */}
-        {loading && (
-            <div className={`${CARD} flex flex-col items-center justify-center gap-4 py-24 text-subtle`}>
-              <Spinner size={6} />
-              <p className="text-sm font-semibold tracking-wide">멤버 목록 로딩 중...</p>
-            </div>
-        )}
-
-        {/* ── 빈 상태 ── */}
-        {!loading && visible.length === 0 && (
+        {/* ── 목록 ── */}
+        {loading && members.length === 0 ? (
+            <SkeletonRows />
+        ) : visible.length === 0 ? (
             <EmptyState hint="검색어·필터를 조정하거나 [멤버 관리]에서 추가하세요">표시할 멤버가 없습니다</EmptyState>
-        )}
-
-        {/* ── 데스크톱: 테이블 (md 이상) ── */}
-        {!loading && visible.length > 0 && (
-            <>
-              <div className={`hidden md:block ${CARD} overflow-hidden`}>
-                <div className="overflow-x-auto">
-                  <table className={TABLE}>
-                    <thead>
-                    <tr className="bg-surface-2/60">
-                      {['단톡방 ID', 'Riot ID', '롤 솔로랭크', '최근 동기화'].map((label) => (
-                          <th key={label} className={TH}>{label}</th>
-                      ))}
-                      <th className={`${TH} text-right`}>동기화</th>
-                    </tr>
-                    </thead>
-                    <tbody>
-                    {visible.map((m) => {
-                      const isSyncing = syncingId === m.id
-                      const failed = m.sync_status === 'failed'
-                      return (
-                          <tr key={m.id} className={TR}>
-                            <td className={TD}>
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="max-w-[140px] truncate text-sm font-bold text-fg">{m.member_name}</span>
-                                <StatusBadge status={m.status} />
-                              </div>
-                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                                <LoginBadge linked={m.login_linked} discord={m.discord_registered} />
-                                {failed && <SyncFailBadge />}
-                              </div>
-                              {failed && m.last_sync_error && (
-                                  <div className="mt-1 max-w-[220px] truncate text-[11px] text-danger-ink" title={m.last_sync_error}>
-                                    {m.last_sync_error}
-                                  </div>
-                              )}
-                            </td>
-                            <td className={TD}>
-                              <span className="block max-w-[200px] truncate text-sm text-muted">
-                                {m.riot_game_name ? (
-                                    <>{m.riot_game_name}<span className="text-subtle">#{m.riot_tagline}</span></>
-                                ) : (
-                                    <span className="text-subtle">라이엇 미등록</span>
-                                )}
+        ) : (
+            <div className={`transition-opacity ${loading ? 'opacity-60' : ''}`} aria-busy={loading}>
+              {/* lg+: 테이블 */}
+              <div className={`hidden lg:block ${CARD} overflow-hidden`}>
+                <table className={TABLE}>
+                  <thead>
+                  <tr className="bg-surface-2/60">
+                    <th className={TH}>멤버</th>
+                    <th className={TH}>라이엇 ID</th>
+                    <th className={TH}>롤 솔로랭크</th>
+                    <th className={TH}>동기화</th>
+                    <th className={TH}>오류</th>
+                    <th className={`${TH} text-right`}><span className="sr-only">작업</span></th>
+                  </tr>
+                  </thead>
+                  <tbody>
+                  {pageRows.map((m) => (
+                      <tr key={m.id} className={TR}>
+                        <td className={`${TD} max-w-[200px]`}><MemberCell m={m} /></td>
+                        <td className={`${TD} max-w-[200px]`}><RiotId m={m} /></td>
+                        <td className={TD}><TierBadge tier={m.lol_tier} rank={m.lol_rank} lp={m.lol_league_points} /></td>
+                        <td className={TD}><SyncState m={m} /></td>
+                        <td className={`${TD} max-w-[220px]`}>
+                          {m.sync_status === 'failed' && m.last_sync_error ? (
+                              <span className="block truncate text-xs text-danger-ink" title={m.last_sync_error}>
+                                {m.last_sync_error}
                               </span>
-                            </td>
-                            <td className={TD}>
-                              <TierBadge tier={m.lol_tier} rank={m.lol_rank} lp={m.lol_league_points} />
-                            </td>
-                            <td className={TD}>
-                              <span className="whitespace-nowrap text-xs font-medium tabular-nums text-subtle">
-                                {m.last_synced_at ? formatSyncTime(m.last_synced_at) : '-'}
-                              </span>
-                            </td>
-                            <td className={`${TD} text-right`}>
-                              <button
-                                  type="button"
-                                  onClick={() => handleSync(m.id)}
-                                  disabled={!!syncingId || !m.riot_game_name}
-                                  aria-busy={isSyncing}
-                                  className={BTN_SM_GHOST}
-                              >
-                                {isSyncing ? (
-                                    <><Spinner size={3} /> 동기화 중</>
-                                ) : (
-                                    <>
-                                      <SyncIcon className="h-3 w-3" />
-                                      동기화
-                                    </>
-                                )}
-                              </button>
-                            </td>
-                          </tr>
-                      )
-                    })}
-                    </tbody>
-                  </table>
-                </div>
-                <div className="border-t border-line px-5 py-3">
-                  <span className="text-xs font-medium tabular-nums text-subtle">총 {visible.length}명</span>
+                          ) : (
+                              <span className="text-xs text-faint" aria-hidden>—</span>
+                          )}
+                        </td>
+                        <td className={`${TD} text-right`}>{renderSyncButton(m)}</td>
+                      </tr>
+                  ))}
+                  </tbody>
+                </table>
+                <div className="border-t border-line px-5 py-3 text-xs font-medium tabular-nums text-subtle">
+                  총 {visible.length}명
                 </div>
               </div>
 
-              {/* ── 모바일: 카드 리스트 (md 미만) ── */}
-              <div className="grid gap-3 md:hidden">
-                {visible.map((m) => {
-                  const isSyncing = syncingId === m.id
-                  const failed = m.sync_status === 'failed'
-                  return (
-                      <div key={m.id} className={`${CARD} space-y-3 p-4`}>
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="truncate font-bold text-fg">{m.member_name}</span>
-                              <StatusBadge status={m.status} />
-                            </div>
-                            <div className="mt-1 truncate text-xs text-muted">
-                              {m.riot_game_name ? (
-                                  <>{m.riot_game_name}<span className="text-subtle">#{m.riot_tagline}</span></>
-                              ) : (
-                                  <span className="text-subtle">라이엇 미등록</span>
-                              )}
-                            </div>
-                          </div>
-                          <button
-                              type="button"
-                              onClick={() => handleSync(m.id)}
-                              disabled={!!syncingId || !m.riot_game_name}
-                              aria-busy={isSyncing}
-                              className={`${BTN_SM_GHOST} shrink-0`}
-                          >
-                            {isSyncing ? (
-                                <><Spinner size={3} /> 동기화 중</>
-                            ) : (
-                                <>
-                                  <SyncIcon className="h-3 w-3" />
-                                  동기화
-                                </>
-                            )}
-                          </button>
+              {/* lg 미만: 카드 리스트 */}
+              <ul className="grid gap-3 lg:hidden">
+                {pageRows.map((m) => (
+                    <li key={m.id} className={`${CARD} space-y-3 p-4`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 space-y-1">
+                          <MemberCell m={m} />
+                          <div className="pl-12"><RiotId m={m} /></div>
                         </div>
-
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <LoginBadge linked={m.login_linked} discord={m.discord_registered} />
-                          {failed && <SyncFailBadge />}
-                        </div>
-
-                        <div className="flex flex-wrap items-center gap-2">
-                          <TierBadge tier={m.lol_tier} rank={m.lol_rank} lp={m.lol_league_points} />
-                        </div>
-
-                        {failed && m.last_sync_error && (
-                            <div className="break-words text-[11px] text-danger-ink">{m.last_sync_error}</div>
-                        )}
-
-                        <div className="text-[11px] tabular-nums text-subtle">
-                          최근 동기화: {m.last_synced_at ? formatSyncTime(m.last_synced_at) : '-'}
-                        </div>
+                        {renderSyncButton(m)}
                       </div>
-                  )
-                })}
-                <div className="px-1 text-xs font-medium tabular-nums text-subtle">총 {visible.length}명</div>
-              </div>
-            </>
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                        <TierBadge tier={m.lol_tier} rank={m.lol_rank} lp={m.lol_league_points} />
+                        <SyncState m={m} />
+                      </div>
+                      {m.sync_status === 'failed' && m.last_sync_error && (
+                          <div className="break-words text-[11px] text-danger-ink">{m.last_sync_error}</div>
+                      )}
+                    </li>
+                ))}
+                <li className="px-1 text-xs font-medium tabular-nums text-subtle">총 {visible.length}명</li>
+              </ul>
+
+              <AdminPagination page={safePage} totalPages={totalPages} onChange={setPage} label="멤버 목록 페이지" />
+            </div>
         )}
       </div>
   )

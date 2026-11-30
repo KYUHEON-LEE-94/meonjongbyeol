@@ -1,7 +1,6 @@
 'use client'
 
 import { FormEvent, useState, useEffect, useCallback, useMemo } from 'react'
-import Image from 'next/image'
 import type { MemberStatus } from '@/types/supabase'
 import {
   MEMBER_NAME_MAX,
@@ -11,12 +10,17 @@ import {
 } from '@/lib/members/memberInput'
 import { resolveAvatarUrl } from '@/lib/members/avatar'
 import EmptyState from '@/app/components/ui/EmptyState'
+import MemberAvatar from '@/app/components/MemberAvatar'
 import {
-  ALERT, BADGE, BTN_DANGER, BTN_NEUTRAL, BTN_PRIMARY, BTN_SM_DANGER, BTN_SM_GHOST, BTN_SM_PRIMARY, BTN_SM_WARN,
-  CARD, H2, INPUT, LABEL, PILL, PILL_ACTIVE,
+  ALERT, BADGE, BADGE_DOT, BTN_DANGER, BTN_NEUTRAL, BTN_PRIMARY, BTN_SM_PRIMARY, BTN_SM_WARN,
+  CARD, HINT, INPUT, LABEL, PILL, PILL_ACTIVE, TABLE, TD, TH, TR,
 } from '@/lib/ui/styles'
 import AdminPageHeader from '../../_components/AdminPageHeader'
 import AdminStat from '../../_components/AdminStat'
+import AdminSearchInput from '../../_components/AdminSearchInput'
+import AdminPagination, { ADMIN_PAGE_SIZE } from '../../_components/AdminPagination'
+import RowMenu, { type RowMenuItem } from '../../_components/RowMenu'
+import { formatKst } from '../../_components/adminTime'
 import MemberAccountsModal from './MemberAccountsModal'
 
 function Field({
@@ -60,29 +64,8 @@ type MemberListItem = {
   }[]
 }
 
-function MemberAvatar({ member }: { member: MemberListItem }) {
-  const [imageFailed, setImageFailed] = useState(false)
-  const avatarUrl = member.login_linked && !imageFailed ? resolveAvatarUrl(member) : null
-
-  return (
-      <div className="relative w-10 h-10 shrink-0 overflow-hidden rounded-full bg-surface-2 flex items-center justify-center font-bold text-subtle uppercase">
-        {avatarUrl ? (
-            <Image
-                src={avatarUrl}
-                alt={`${member.member_name} Discord 프로필 이미지`}
-                fill
-                sizes="40px"
-                className="object-cover"
-                onError={() => setImageFailed(true)}
-            />
-        ) : (
-            member.member_name[0]
-        )}
-      </div>
-  )
-}
-
-type Tab = 'pending' | 'all'
+type Tab = 'all' | MemberStatus
+type SortKey = 'recent' | 'oldest' | 'name'
 
 const STATUS_BADGE: Record<MemberStatus, { label: string; cls: string }> = {
   pending: { label: '대기', cls: BADGE.warn },
@@ -90,19 +73,134 @@ const STATUS_BADGE: Record<MemberStatus, { label: string; cls: string }> = {
   rejected: { label: '거절', cls: BADGE.danger },
 }
 
+const TABS: [Tab, string][] = [['all', '전체'], ['pending', '대기'], ['approved', '승인'], ['rejected', '거절']]
+
 const DELETE_WARNING = [
   '랭크 히스토리 그래프',
   '내전 참가·팀·결과 기록',
   '해당 멤버의 매치 참가 데이터',
 ]
 
+const requestedOf = (m: MemberListItem) => m.requested_at ?? m.created_at
+
+function LoginBadge({ m }: { m: MemberListItem }) {
+  if (m.login_linked) return <span className={BADGE.info}>로그인 연결</span>
+  if (m.discord_registered) return <span className={BADGE.brand}>Discord 사전등록</span>
+  return <span className={BADGE.neutral}>미로그인</span>
+}
+
+function SteamIcon() {
+  return (
+      <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <rect x="2" y="6" width="20" height="12" rx="4" />
+        <path d="M7 10v4M5 12h4M15.5 11h.01M17.5 13h.01" />
+      </svg>
+  )
+}
+
+function MemberIdentity({ m }: { m: MemberListItem }) {
+  return (
+      <div className="flex min-w-0 items-center gap-3">
+        <MemberAvatar
+            src={m.login_linked ? resolveAvatarUrl(m) : null}
+            name={m.member_name}
+            size={40}
+            className="h-10 w-10 shrink-0 rounded-full bg-surface-2 text-sm font-bold text-subtle"
+        />
+        <div className="min-w-0">
+          <div className="truncate font-bold text-fg">{m.member_name}</div>
+          <div className="mt-1"><LoginBadge m={m} /></div>
+        </div>
+      </div>
+  )
+}
+
+function AccountSummary({ m }: { m: MemberListItem }) {
+  const primary = m.riot_accounts[0]
+  const riotName = primary?.riot_game_name ?? m.riot_game_name
+  const riotTag = primary?.riot_tagline ?? m.riot_tagline
+  const subs = m.riot_accounts.slice(1)
+  return (
+      <div className="min-w-0 space-y-1 text-xs">
+        <div className="flex min-w-0 items-center gap-1.5">
+          {riotName ? (
+              <span className="truncate font-semibold text-fg">
+                {riotName}<span className="text-subtle">#{riotTag}</span>
+              </span>
+          ) : (
+              <span className="text-subtle">라이엇 미등록</span>
+          )}
+          {subs.length > 0 && (
+              <span
+                  className={BADGE.neutral}
+                  title={subs.map((a) => `${a.riot_game_name}#${a.riot_tagline}`).join(', ')}
+              >
+                +{subs.length}
+              </span>
+          )}
+        </div>
+        {m.has_steam && (
+            <div className="flex min-w-0 items-center gap-1.5 text-muted" title="스팀 연결됨">
+              <SteamIcon />
+              <span className="truncate">{m.steam_persona ?? '연결됨'}</span>
+            </div>
+        )}
+      </div>
+  )
+}
+
+function StatusCell({ m }: { m: MemberListItem }) {
+  return (
+      <div className="min-w-0">
+        <span className={STATUS_BADGE[m.status].cls}>{STATUS_BADGE[m.status].label}</span>
+        {m.status === 'rejected' && m.rejected_reason && (
+            <div className="mt-1 max-w-[180px] truncate text-[11px] text-danger-ink" title={m.rejected_reason}>
+              {m.rejected_reason}
+            </div>
+        )}
+      </div>
+  )
+}
+
+function DateCell({ m }: { m: MemberListItem }) {
+  return (
+      <div className="space-y-0.5 whitespace-nowrap text-xs tabular-nums text-muted">
+        <div title={formatKst(requestedOf(m))}><span className="text-subtle">요청</span> {formatKst(requestedOf(m), false)}</div>
+        {m.approved_at && (
+            <div title={formatKst(m.approved_at)}><span className="text-subtle">승인</span> {formatKst(m.approved_at, false)}</div>
+        )}
+      </div>
+  )
+}
+
+function SkeletonRows() {
+  return (
+      <div className={`${CARD} space-y-1 p-3`} aria-busy="true" aria-label="멤버 목록 불러오는 중">
+        {Array.from({ length: 6 }, (_, i) => (
+            <div key={i} className="flex items-center gap-3 px-2 py-3">
+              <div className="skeleton h-10 w-10 shrink-0 rounded-full" />
+              <div className="flex-1 space-y-2">
+                <div className="skeleton h-3 w-1/3 rounded-full" />
+                <div className="skeleton h-3 w-1/2 rounded-full" />
+              </div>
+              <div className="skeleton hidden h-8 w-24 rounded-xl sm:block" />
+            </div>
+        ))}
+      </div>
+  )
+}
+
 export default function AdminMemberControlPage() {
   const [members, setMembers] = useState<MemberListItem[]>([])
+  const [listLoaded, setListLoaded] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [tab, setTab] = useState<Tab>('pending')
+  const [sortKey, setSortKey] = useState<SortKey>('recent')
+  const [page, setPage] = useState(1)
 
   const [editingId, setEditingId] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<string | null>(null)
+  const [formOpen, setFormOpen] = useState(false)
 
   const [memberName, setMemberName] = useState('')
   const [riotGameName, setRiotGameName] = useState('')
@@ -127,6 +225,8 @@ export default function AdminMemberControlPage() {
       setMembers(body.members as MemberListItem[])
     } catch (e) {
       setError(e instanceof Error ? e.message : '목록을 불러오지 못했습니다.')
+    } finally {
+      setListLoaded(true)
     }
   }, [])
 
@@ -139,12 +239,23 @@ export default function AdminMemberControlPage() {
     setRiotTagline('')
   }
 
+  const openCreateForm = () => {
+    resetForm()
+    setFormOpen(true)
+  }
+
+  const closeForm = () => {
+    if (loading) return
+    setFormOpen(false)
+    resetForm()
+  }
+
   const handleEditStart = (m: MemberListItem) => {
     setEditingId(m.id)
     setMemberName(m.member_name)
     setRiotGameName(m.riot_game_name ?? '')
     setRiotTagline(m.riot_tagline ?? '')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    setFormOpen(true)
   }
 
   const runAction = async (id: string, fn: () => Promise<Response>, successMsg: string) => {
@@ -239,6 +350,7 @@ export default function AdminMemberControlPage() {
 
       setMessage(editingId ? '정보가 수정되었습니다.' : '멤버가 등록되었습니다.')
       resetForm()
+      setFormOpen(false)
       await loadMembers()
     } catch (e) {
       setError(e instanceof Error ? e.message : '작업에 실패했습니다.')
@@ -246,6 +358,22 @@ export default function AdminMemberControlPage() {
       setLoading(false)
     }
   }
+
+  // 등록/수정 모달 Esc 닫기
+  useEffect(() => {
+    if (!formOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !loading) {
+        setFormOpen(false)
+        setEditingId(null)
+        setMemberName('')
+        setRiotGameName('')
+        setRiotTagline('')
+      }
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [formOpen, loading])
 
   const pendingCount = useMemo(() => members.filter((m) => m.status === 'pending').length, [members])
   const statusCounts = useMemo(
@@ -255,13 +383,72 @@ export default function AdminMemberControlPage() {
       }),
       [members],
   )
+  const tabCount: Record<Tab, number> = {
+    all: members.length,
+    pending: pendingCount,
+    approved: statusCounts.approved,
+    rejected: statusCounts.rejected,
+  }
 
   const visibleMembers = useMemo(() => {
-    const base = tab === 'pending' ? members.filter((m) => m.status === 'pending') : members
-    const term = searchTerm.trim()
-    if (!term) return base
-    return base.filter((m) => m.member_name.includes(term) || (m.riot_game_name ?? '').includes(term) || (m.steam_persona ?? '').includes(term))
-  }, [members, tab, searchTerm])
+    const base = tab === 'all' ? members : members.filter((m) => m.status === tab)
+    const term = searchTerm.trim().toLowerCase()
+    const filtered = term
+        ? base.filter((m) =>
+            m.member_name.toLowerCase().includes(term)
+            || (m.riot_game_name ?? '').toLowerCase().includes(term)
+            || m.riot_accounts.some((a) => a.riot_game_name.toLowerCase().includes(term))
+            || (m.steam_persona ?? '').toLowerCase().includes(term))
+        : base
+    return [...filtered].sort((a, b) => {
+      if (sortKey === 'name') return a.member_name.localeCompare(b.member_name, 'ko')
+      const diff = requestedOf(b).localeCompare(requestedOf(a))
+      return sortKey === 'recent' ? diff : -diff
+    })
+  }, [members, tab, searchTerm, sortKey])
+
+  const totalPages = Math.max(1, Math.ceil(visibleMembers.length / ADMIN_PAGE_SIZE))
+  const safePage = Math.min(page, totalPages)
+  const pageMembers = visibleMembers.slice((safePage - 1) * ADMIN_PAGE_SIZE, safePage * ADMIN_PAGE_SIZE)
+
+  const menuItems = (m: MemberListItem): RowMenuItem[] => [
+    ...(m.status === 'rejected'
+        ? [{ label: '다시 승인', onSelect: () => { handleApprove(m) }, disabled: busyId === m.id }]
+        : []),
+    { label: '계정 관리', onSelect: () => setAccountsTarget(m) },
+    { label: '정보 수정', onSelect: () => handleEditStart(m) },
+    { label: '추방', tone: 'danger', onSelect: () => { setDeleteTarget(m); setConfirmName('') }, disabled: busyId === m.id },
+  ]
+
+  const renderActions = (m: MemberListItem) => (
+      <div className="flex shrink-0 items-center justify-end gap-1.5">
+        {m.status === 'pending' && (
+            <>
+              <button
+                  type="button"
+                  onClick={() => handleApprove(m)}
+                  disabled={busyId === m.id}
+                  className={BTN_SM_PRIMARY}
+              >
+                승인
+              </button>
+              <button
+                  type="button"
+                  onClick={() => handleReject(m)}
+                  disabled={busyId === m.id}
+                  className={BTN_SM_WARN}
+              >
+                거절
+              </button>
+            </>
+        )}
+        <RowMenu label={`${m.member_name} 더보기`} items={menuItems(m)} />
+      </div>
+  )
+
+  const emptyText = searchTerm.trim()
+      ? `'${searchTerm.trim()}'에 맞는 멤버가 없습니다.`
+      : tab === 'pending' ? '대기 중인 신청이 없습니다.' : '표시할 멤버가 없습니다.'
 
   return (
       <div>
@@ -269,32 +456,162 @@ export default function AdminMemberControlPage() {
             kicker="Members"
             title="멤버 관리"
             description="가입 신청을 승인·거절하고, 멤버를 직접 등록·수정·추방합니다."
+            action={
+              <button type="button" onClick={openCreateForm} className={BTN_PRIMARY}>
+                <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5} strokeLinecap="round" aria-hidden>
+                  <path d="M12 5v14M5 12h14" />
+                </svg>
+                멤버 추가
+              </button>
+            }
         />
 
         {/* ── 요약 ── */}
         <div className="mb-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <AdminStat label="전체 멤버" value={members.length} />
-          <AdminStat label="승인 대기" value={pendingCount} tone={pendingCount > 0 ? 'warn' : undefined} />
+          <AdminStat
+              label="승인 대기"
+              value={pendingCount}
+              tone={pendingCount > 0 ? 'warn' : undefined}
+              hint={pendingCount > 0 ? '확인이 필요한 신청이 있습니다' : undefined}
+              className={pendingCount > 0 ? 'ring-1 ring-warn/30' : ''}
+          />
           <AdminStat label="승인" value={statusCounts.approved} tone="ok" />
           <AdminStat label="거절" value={statusCounts.rejected} tone={statusCounts.rejected > 0 ? 'danger' : undefined} />
         </div>
 
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        {(message || error) && (
+            <div className="mb-4 space-y-2">
+              {message && <div role="status" className={ALERT.ok}>{message}</div>}
+              {error && !formOpen && <div role="alert" className={ALERT.error}>{error}</div>}
+            </div>
+        )}
 
-          {/* ── 좌측: 등록/수정 폼 ── */}
-          <div className="lg:col-span-4">
-            <div className="space-y-4 lg:sticky lg:top-8">
-              <form onSubmit={handleSubmit} className={`${CARD} space-y-5 p-6`}>
+        {/* ── 툴바 ── */}
+        <section className={`${CARD} mb-4 flex flex-col gap-3 p-4 lg:flex-row lg:items-center`} aria-label="멤버 검색·필터">
+          <AdminSearchInput
+              value={searchTerm}
+              onChange={(v) => { setSearchTerm(v); setPage(1) }}
+              placeholder="이름 · 라이엇 ID · 스팀 페르소나"
+              label="멤버 검색"
+              className="lg:w-72"
+          />
+          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="멤버 상태">
+            {TABS.map(([key, label]) => (
+                <button
+                    key={key}
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === key}
+                    onClick={() => { setTab(key); setPage(1) }}
+                    className={`${tab === key ? PILL_ACTIVE : PILL} min-h-9 gap-1.5 px-3.5 text-sm`}
+                >
+                  {key === 'pending' && pendingCount > 0 && tab !== key && <span className={BADGE_DOT} aria-hidden />}
+                  {label}
+                  <span className="tabular-nums opacity-80">{tabCount[key]}</span>
+                </button>
+            ))}
+          </div>
+          <select
+              value={sortKey}
+              onChange={(e) => { setSortKey(e.target.value as SortKey); setPage(1) }}
+              aria-label="정렬 기준"
+              className={`${INPUT} w-auto! py-2! lg:ml-auto`}
+          >
+            <option value="recent">최근 요청순</option>
+            <option value="oldest">오래된 요청순</option>
+            <option value="name">이름순</option>
+          </select>
+        </section>
+
+        {/* ── 목록 ── */}
+        {!listLoaded ? (
+            <SkeletonRows />
+        ) : visibleMembers.length === 0 ? (
+            <EmptyState
+                hint={tab === 'pending' && !searchTerm.trim() ? '새 가입 신청이 오면 여기에 표시됩니다' : undefined}
+            >
+              {emptyText}
+            </EmptyState>
+        ) : (
+            <>
+              {/* lg+: 테이블 */}
+              <div className={`hidden lg:block ${CARD} overflow-hidden`}>
+                <table className={TABLE}>
+                  <thead>
+                  <tr className="bg-surface-2/60">
+                    <th className={TH}>멤버</th>
+                    <th className={TH}>계정</th>
+                    <th className={TH}>상태</th>
+                    <th className={TH}>요청 · 승인</th>
+                    <th className={`${TH} text-right`}><span className="sr-only">작업</span></th>
+                  </tr>
+                  </thead>
+                  <tbody>
+                  {pageMembers.map((m) => (
+                      <tr key={m.id} className={TR}>
+                        <td className={`${TD} max-w-[220px]`}><MemberIdentity m={m} /></td>
+                        <td className={`${TD} max-w-[240px]`}><AccountSummary m={m} /></td>
+                        <td className={TD}><StatusCell m={m} /></td>
+                        <td className={TD}><DateCell m={m} /></td>
+                        <td className={TD}>{renderActions(m)}</td>
+                      </tr>
+                  ))}
+                  </tbody>
+                </table>
+                <div className="border-t border-line px-5 py-3 text-xs font-medium tabular-nums text-subtle">
+                  총 {visibleMembers.length}명
+                </div>
+              </div>
+
+              {/* lg 미만: 카드 리스트 */}
+              <ul className="grid gap-3 lg:hidden">
+                {pageMembers.map((m) => (
+                    <li key={m.id} className={`${CARD} space-y-3 p-4`}>
+                      <div className="flex items-start justify-between gap-3">
+                        <MemberIdentity m={m} />
+                        <StatusCell m={m} />
+                      </div>
+                      <AccountSummary m={m} />
+                      <div className="flex items-center justify-between gap-3 border-t border-line pt-3">
+                        <DateCell m={m} />
+                        {renderActions(m)}
+                      </div>
+                    </li>
+                ))}
+                <li className="px-1 text-xs font-medium tabular-nums text-subtle">총 {visibleMembers.length}명</li>
+              </ul>
+
+              <AdminPagination page={safePage} totalPages={totalPages} onChange={setPage} label="멤버 목록 페이지" />
+            </>
+        )}
+
+        {/* ── 등록/수정 모달 ── */}
+        {formOpen && (
+            <div
+                className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="member-form-title"
+                onClick={(e) => { if (e.target === e.currentTarget) closeForm() }}
+            >
+              <form
+                  onSubmit={handleSubmit}
+                  className="max-h-[90dvh] w-full max-w-md space-y-5 overflow-y-auto rounded-3xl bg-panel p-6 shadow-[0_24px_64px_-28px_var(--color-shadow)]"
+              >
                 <div>
-                  <h2 className={H2}>{editingId ? '멤버 정보 수정' : '새 멤버 등록'}</h2>
-                  <p className="mt-1 text-xs leading-relaxed text-subtle">
+                  <h3 id="member-form-title" className="text-lg font-black text-fg">
+                    {editingId ? '멤버 정보 수정' : '새 멤버 등록'}
+                  </h3>
+                  <p className={`mt-1 ${HINT}`}>
                     {editingId
-                        ? '대표 라이엇 계정과 이름을 변경합니다. 부계정과 스팀은 목록의 \'계정\' 버튼에서 관리하세요'
+                        ? '대표 라이엇 계정과 이름을 변경합니다. 부계정과 스팀은 더보기 메뉴의 \'계정 관리\'에서 관리하세요'
                         : '관리자가 등록한 멤버는 즉시 승인 상태가 됩니다'}
                   </p>
                 </div>
+                {error && <div role="alert" className={ALERT.error}>{error}</div>}
                 <Field label="단톡방 아이디">
-                  <input type="text" value={memberName} maxLength={MEMBER_NAME_MAX}
+                  <input type="text" value={memberName} maxLength={MEMBER_NAME_MAX} autoFocus
                          onChange={(e) => setMemberName(e.target.value)} className={inputCls} required />
                 </Field>
                 <Field label="라이엇 게임명">
@@ -309,168 +626,17 @@ export default function AdminMemberControlPage() {
                   </div>
                 </Field>
 
-                <div className="flex flex-col gap-2 pt-1">
-                  <button type="submit" disabled={loading} className={`${BTN_PRIMARY} w-full`}>
+                <div className="flex gap-2 pt-1">
+                  <button type="button" onClick={closeForm} disabled={loading} className={`${BTN_NEUTRAL} flex-1`}>
+                    취소
+                  </button>
+                  <button type="submit" disabled={loading} className={`${BTN_PRIMARY} flex-1`}>
                     {loading ? '처리 중...' : editingId ? '정보 수정하기' : '멤버 등록하기'}
                   </button>
-                  {editingId && (
-                      <button type="button" onClick={resetForm} className={`${BTN_NEUTRAL} w-full`}>
-                        취소하고 새로 등록하기
-                      </button>
-                  )}
                 </div>
               </form>
-
-              {message && <div role="status" className={ALERT.ok}>{message}</div>}
-              {error && <div role="alert" className={ALERT.error}>{error}</div>}
             </div>
-          </div>
-
-          {/* ── 우측: 탭 + 목록 ── */}
-          <div className="space-y-4 lg:col-span-8">
-            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-              <div className="flex gap-2" role="tablist" aria-label="멤버 목록 구분">
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'pending'}
-                    onClick={() => setTab('pending')}
-                    className={`${tab === 'pending' ? PILL_ACTIVE : PILL} min-h-9 px-4 text-sm`}
-                >
-                  대기 중 <span className="ml-1.5 tabular-nums opacity-80">{pendingCount}</span>
-                </button>
-                <button
-                    type="button"
-                    role="tab"
-                    aria-selected={tab === 'all'}
-                    onClick={() => setTab('all')}
-                    className={`${tab === 'all' ? PILL_ACTIVE : PILL} min-h-9 px-4 text-sm`}
-                >
-                  전체 멤버 <span className="ml-1.5 tabular-nums opacity-80">{members.length}</span>
-                </button>
-              </div>
-
-              <div className="relative sm:w-64">
-                <input
-                    type="text"
-                    placeholder="멤버 이름 검색..."
-                    aria-label="멤버 검색"
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className={`${inputCls} pl-10!`}
-                />
-                <svg className="pointer-events-none absolute left-3.5 top-3 h-4 w-4 text-subtle" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
-              </div>
-            </div>
-
-            {visibleMembers.length === 0 ? (
-                <EmptyState>{tab === 'pending' ? '대기 중인 신청이 없습니다.' : '검색 결과가 없습니다.'}</EmptyState>
-            ) : (
-                <ul className={`${CARD} divide-y divide-line overflow-hidden`}>
-                  {visibleMembers.map((m) => (
-                      <li key={m.id}
-                          className="flex flex-col justify-between gap-3 px-4 py-4 transition-colors hover:bg-surface-2 sm:flex-row sm:items-center sm:px-5">
-
-                        <div className="flex min-w-0 items-center gap-4">
-                          <MemberAvatar member={m} />
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="mr-0.5 truncate font-bold text-fg">{m.member_name}</span>
-                              <span className={STATUS_BADGE[m.status].cls}>{STATUS_BADGE[m.status].label}</span>
-                              <span className={m.login_linked ? BADGE.info : BADGE.neutral}>
-                                {m.login_linked ? '로그인 연결됨' : '미로그인'}
-                              </span>
-                              {!m.login_linked && m.discord_registered && (
-                                  <span className={BADGE.brand}>Discord 사전등록</span>
-                              )}
-                            </div>
-                            {m.riot_accounts.length > 0 ? (
-                                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                                  {m.riot_accounts.map((a, i) => (
-                                      <span
-                                          key={a.id}
-                                          className={`rounded-lg px-2 py-0.5 text-[11px] font-bold ${
-                                              i === 0 ? 'bg-brand/12 text-brand-ink' : 'bg-surface-2 text-muted'
-                                          }`}
-                                      >
-                                        {i === 0 && <span className="mr-1 text-[10px] font-black">대표</span>}
-                                        {a.riot_game_name}
-                                        <span className="opacity-60">#{a.riot_tagline}</span>
-                                      </span>
-                                  ))}
-                                </div>
-                            ) : (
-                                <div className="mt-0.5 truncate text-xs text-muted">
-                                  {m.riot_game_name ? (
-                                      <>
-                                        {m.riot_game_name} <span className="text-subtle">#{m.riot_tagline}</span>
-                                      </>
-                                  ) : (
-                                      <>
-                                        라이엇 미등록
-                                        {m.has_steam && (
-                                            <span className="text-subtle"> · 스팀 {m.steam_persona ?? '연결됨'}</span>
-                                        )}
-                                      </>
-                                  )}
-                                </div>
-                            )}
-                            {m.status === 'rejected' && m.rejected_reason && (
-                                <div className="mt-1 truncate text-[11px] text-danger-ink">거절 사유: {m.rejected_reason}</div>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex shrink-0 flex-wrap items-center gap-1.5 sm:justify-end">
-                          {m.status !== 'approved' && (
-                              <button
-                                  type="button"
-                                  onClick={() => handleApprove(m)}
-                                  disabled={busyId === m.id}
-                                  className={BTN_SM_PRIMARY}
-                              >
-                                승인
-                              </button>
-                          )}
-                          {m.status === 'pending' && (
-                              <button
-                                  type="button"
-                                  onClick={() => handleReject(m)}
-                                  disabled={busyId === m.id}
-                                  className={BTN_SM_WARN}
-                              >
-                                거절
-                              </button>
-                          )}
-                          <button
-                              type="button"
-                              onClick={() => setAccountsTarget(m)}
-                              className={BTN_SM_GHOST}
-                          >
-                            계정
-                          </button>
-                          <button
-                              type="button"
-                              onClick={() => handleEditStart(m)}
-                              className={BTN_SM_GHOST}
-                          >
-                            수정
-                          </button>
-                          <button
-                              type="button"
-                              onClick={() => { setDeleteTarget(m); setConfirmName('') }}
-                              disabled={busyId === m.id}
-                              className={BTN_SM_DANGER}
-                          >
-                            추방
-                          </button>
-                        </div>
-                      </li>
-                  ))}
-                </ul>
-            )}
-          </div>
-        </div>
+        )}
 
         {accountsTarget && (
             <MemberAccountsModal
