@@ -635,8 +635,7 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 
 **추방(완전 삭제):** FK의 `ON DELETE` 설정에 의존하지 않고
 `app/api/admin/members/[id]/route.ts`의 `CHILD_TABLES`(`riot_accounts` 포함)를 명시적으로 정리한 뒤 members를 삭제한다.
-`LEGACY_CHILD_TABLES`(custom_game_results·member_rank_history·tft_match_participants·hall_of_fame)는 20261201 DROP 전후 모두
-추방이 동작하도록 "있으면 행 삭제, 없으면(42P01/PGRST205) 무시"한다(hall_of_fame 스냅샷 보존은 폐지). SQL 적용 후 목록째 지워도 된다.
+테이블 부재(42P01/PGRST205)·컬럼 부재(42703)는 정리 대상 없음으로 무시한다. TFT 레거시 자식 테이블 정리는 20261201 DROP 운영 적용 후 제거됐다.
 
 **RLS 주의:** `members`에는 self-UPDATE 정책을 두지 않는다. RLS는 행 단위라 컬럼을 제한할 수 없어,
 정책이 있으면 사용자가 콘솔에서 자기 `status`를 `approved`로 바꿀 수 있다.
@@ -921,6 +920,8 @@ https + `cdn.discordapp.com`만 통과시킨다. 저장(`getDiscordAvatarUrl`)�
 ## 관리자 기능
 
 - `/admin/members/control` — 멤버 CRUD + 승인/거절/추방, 로그인 연결 현황 (Riot ID 수정 시 자동 재동기화)
+  - 수정 폼(`POST /api/admin/members/update`): 라이엇 미등록(스팀만 가입) 멤버는 라이엇 입력이 **선택** — 비우면 `member_name`만 바뀐다(동기화 생략).
+    라이엇이 있는 멤버는 계속 필수(빈 값으로 대표 계정을 지우는 경로 없음). 반쪽 입력 400. 관리자 등록(create)은 라이엇 필수 유지.
   - 행의 **'계정'** 버튼 → `MemberAccountsModal`: 라이엇 계정(1~3) 추가·수정·삭제·대표 지정 + 스팀 등록·변경·해제.
     쓰기 로직은 사용자 라우트와 같은 `riotAccountOps.ts`/`steamLink.ts`를 쓴다. status 불변, 대표 변경 시 즉시 동기화.
     **관리자 스팀 경로는 `user_id`를 묶지 않는다**(사용자 경로만 `bindUserId: user.id`). 감사 로그는 `console.info('[admin-audit]')`(ID 원문 미기록).
@@ -1002,3 +1003,4 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
 | 2026-11-30 | 라이엇 또는 스팀 가입 | 온보딩·`MemberRegisterForm`, `POST /api/me/member`, `lib/members/steamLink.ts`, sync-all·approve·sync, `20261130_member_riot_optional.sql` | 라이엇 없이는 가입 불가하던 문제. 최소 1개 필수 + 스팀 해제 불변식 + 라이엇 미등록 동기화 제외 |
 | 2026-11-30 | 카카오톡 공유 | `KakaoShareButton`, `lib/client/kakao.ts`, 내전 상세·목록 생성·`HomeCalendar`, globals.css 토큰 | 단톡방 자동 게시 API 부재 → 버튼 한 번 공유 + Web Share/링크 복사 폴백 |
 | 2026-12-01 | TFT 레거시 정리 | `20261201_drop_legacy_tft.sql`, 추방 라우트(`LEGACY_CHILD_TABLES`), 내전 PATCH, `types/supabase.ts`, `lib/profile/themes.ts`·globals.css 테마 규칙, `public/` 미참조 이미지 | TFT 시절 테이블·컬럼·함수 DROP(칭호 RPC 는 TFT 조건 제거 후 재정의), 미사용 코드·자산 삭제. 배포 먼저 → SQL 나중 |
+| 2026-12-02 | 관리자·상점 후속 정리 | `api/admin/members/update`·`admin/members/control` 수정 폼, `api/me/cosmetics/{purchase,equip}`, 추방 라우트 | 스팀만 가입 멤버를 관리자가 수정(라이엇 선택 입력), 효과 없는 프로필 테마 구매·장착 400 차단, 20261201 DROP 적용 완료로 `LEGACY_CHILD_TABLES` 제거 |

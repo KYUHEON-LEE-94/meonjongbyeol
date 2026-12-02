@@ -199,6 +199,8 @@ export default function AdminMemberControlPage() {
   const [page, setPage] = useState(1)
 
   const [editingId, setEditingId] = useState<string | null>(null)
+  // 수정 대상이 라이엇 미등록(스팀만 가입)이면 라이엇 입력은 선택이다. 서버 update 라우트와 같은 기준(members 캐시).
+  const [riotOptional, setRiotOptional] = useState(false)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [formOpen, setFormOpen] = useState(false)
 
@@ -234,6 +236,7 @@ export default function AdminMemberControlPage() {
 
   const resetForm = () => {
     setEditingId(null)
+    setRiotOptional(false)
     setMemberName('')
     setRiotGameName('')
     setRiotTagline('')
@@ -252,6 +255,7 @@ export default function AdminMemberControlPage() {
 
   const handleEditStart = (m: MemberListItem) => {
     setEditingId(m.id)
+    setRiotOptional(!m.riot_game_name || !m.riot_tagline)
     setMemberName(m.member_name)
     setRiotGameName(m.riot_game_name ?? '')
     setRiotTagline(m.riot_tagline ?? '')
@@ -344,9 +348,13 @@ export default function AdminMemberControlPage() {
       const body = await res.json().catch(() => ({}))
       if (!res.ok || !body.ok) throw new Error(body.message ?? '작업에 실패했습니다.')
 
-      // Riot ID가 바뀌었을 수 있으므로 동기화 시도 (실패해도 등록/수정은 유효)
+      // Riot ID가 바뀌었을 수 있으므로 동기화 시도 (실패해도 등록/수정은 유효).
+      // 라이엇 없이 이름만 바꾼 경우(스팀만 가입 멤버)는 동기화 대상이 아니다.
+      const riotFilled = riotGameName.trim() !== '' || riotTagline.trim() !== ''
       const targetId = editingId || body.memberId
-      await fetch(`/api/members/${targetId}/sync`, { method: 'POST' }).catch(() => null)
+      if (riotFilled) {
+        await fetch(`/api/members/${targetId}/sync`, { method: 'POST' }).catch(() => null)
+      }
 
       setMessage(editingId ? '정보가 수정되었습니다.' : '멤버가 등록되었습니다.')
       resetForm()
@@ -366,6 +374,7 @@ export default function AdminMemberControlPage() {
       if (e.key === 'Escape' && !loading) {
         setFormOpen(false)
         setEditingId(null)
+        setRiotOptional(false)
         setMemberName('')
         setRiotGameName('')
         setRiotTagline('')
@@ -605,7 +614,9 @@ export default function AdminMemberControlPage() {
                   </h3>
                   <p className={`mt-1 ${HINT}`}>
                     {editingId
-                        ? '대표 라이엇 계정과 이름을 변경합니다. 부계정과 스팀은 더보기 메뉴의 \'계정 관리\'에서 관리하세요'
+                        ? riotOptional
+                            ? '라이엇 미등록 멤버입니다. 라이엇 ID를 비워 두면 이름만 변경됩니다. 스팀은 더보기 메뉴의 \'계정 관리\'에서 관리하세요'
+                            : '대표 라이엇 계정과 이름을 변경합니다. 부계정과 스팀은 더보기 메뉴의 \'계정 관리\'에서 관리하세요'
                         : '관리자가 등록한 멤버는 즉시 승인 상태가 됩니다'}
                   </p>
                 </div>
@@ -614,15 +625,17 @@ export default function AdminMemberControlPage() {
                   <input type="text" value={memberName} maxLength={MEMBER_NAME_MAX} autoFocus
                          onChange={(e) => setMemberName(e.target.value)} className={inputCls} required />
                 </Field>
-                <Field label="라이엇 게임명">
+                <Field label={riotOptional ? '라이엇 게임명 (선택)' : '라이엇 게임명'}>
                   <input type="text" value={riotGameName} maxLength={RIOT_GAME_NAME_MAX}
-                         onChange={(e) => setRiotGameName(e.target.value)} className={inputCls} required />
+                         onChange={(e) => setRiotGameName(e.target.value)} className={inputCls}
+                         required={!riotOptional || riotTagline.trim() !== ''} />
                 </Field>
-                <Field label="태그라인" hint="영문/숫자 2~10자">
+                <Field label={riotOptional ? '태그라인 (선택)' : '태그라인'} hint="영문/숫자 2~10자">
                   <div className="flex items-center gap-2">
                     <span className="font-bold text-subtle">#</span>
                     <input type="text" value={riotTagline} maxLength={RIOT_TAGLINE_MAX}
-                           onChange={(e) => setRiotTagline(e.target.value)} className={inputCls} required />
+                           onChange={(e) => setRiotTagline(e.target.value)} className={inputCls}
+                           required={!riotOptional || riotGameName.trim() !== ''} />
                   </div>
                 </Field>
 

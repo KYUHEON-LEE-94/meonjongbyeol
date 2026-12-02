@@ -21,20 +21,6 @@ const CHILD_TABLES = [
   'sync_logs',
 ] as const
 
-/**
- * TFT 시절 레거시 테이블(scripts/sql/20261201_drop_legacy_tft.sql 이 DROP 한다).
- * SQL 실행 전에는 FK 가 members 삭제를 막지 않도록 행을 먼저 지우고,
- * 실행 후에는 테이블 부재(42P01/PGRST205)를 무시해 SQL 전후 모두 추방이 동작하게 한다.
- * 어차피 DROP 될 데이터라 hall_of_fame 도 스냅샷 보존 없이 삭제한다.
- * 타입에서 제거된 테이블이라 untyped 클라이언트로 호출한다. SQL 적용·배포가 끝나면 이 목록째 지운다.
- */
-const LEGACY_CHILD_TABLES = [
-  'custom_game_results',
-  'member_rank_history',
-  'tft_match_participants',
-  'hall_of_fame',
-] as const
-
 // 테이블 자체가 없는 환경이나 컬럼 부재(42703)는 정리할 대상이 없다는 뜻이므로 무시한다.
 function isIgnorablePurgeError(error: PgErrorLike): boolean {
   return isMissingTableError(error) || error?.code === '42703'
@@ -44,13 +30,6 @@ async function purgeChildRows(
   supabase: SupabaseClient<Database>,
   memberId: string,
 ): Promise<string | null> {
-  const legacy = supabase as unknown as SupabaseClient
-  for (const table of LEGACY_CHILD_TABLES) {
-    const { error } = await legacy.schema('public').from(table).delete().eq('member_id', memberId)
-    if (error && !isIgnorablePurgeError(error)) {
-      return `${table} 정리 실패: ${error.message}`
-    }
-  }
   for (const table of CHILD_TABLES) {
     const { error } = await supabase.schema('public').from(table).delete().eq('member_id', memberId)
     if (error && !isIgnorablePurgeError(error)) {
