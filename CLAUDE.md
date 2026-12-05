@@ -33,7 +33,7 @@ npx tsc --noEmit  # TypeScript 타입 검사
 app/
   page.tsx                      # 홈 대시보드 (모집 중 내전·디스코드 TOP5·스팀 접속 중·캘린더·새 소식). ISR 60s, ⚠ 세션 접근 금지
   discord/page.tsx              # 디스코드 활동 (최근 30일, approved 매칭). ISR 300s, ⚠ 세션 접근 금지
-  lol/page.tsx                  # 롤 솔로랭크 랭킹 (members 캐시 + 장착 칭호). ISR 60s
+  lol/page.tsx                  # 롤 솔로랭크 랭킹 (members 캐시 + 장착 칭호) + 내전 전적 섹션. ISR 60s, ⚠ 세션 접근 금지
   layout.tsx                    # 루트 레이아웃 (<AppShell>로 children 감쌈, Poppins → --font-display)
   manifest.ts                   # PWA manifest (Next 규약 → /manifest.webmanifest)
   components/                   # 공용 컴포넌트
@@ -56,6 +56,7 @@ app/
     ui/BrandSticker.tsx         # 먼종별 캐릭터 흰 스티커 카드(next/image). **순수 컴포넌트**('use client' 금지)
     ui/SectionHeader.tsx        # h2 + 힌트
     ui/EmptyState.tsx           # 빈 상태 카드
+    lol/LolCustomGameStats.tsx  # /lol '내전 전적' 리스트. **순수 컴포넌트**('use client'·훅·세션 금지 — ISR)
     home/HomeNews.tsx           # 새 소식 탭(롤 패치 노트 · 스팀 할인)
     home/DashboardDiscordTop5.tsx  # 최근 7일 음성 TOP5 (순수 컴포넌트)
     home/HomeRecruitingGames.tsx   # 'use client' 홈 '모집 중 내전' Island. 초기값=ISR props, Realtime 이벤트 때만 재조회
@@ -78,6 +79,8 @@ app/
     _components/useNow.ts       # 마운트 후 now tick (하이드레이션 안전)
     _components/LiveToast.tsx · QuickLiveBadge.tsx · SeatBar.tsx  # 라이브 토스트 / 번개 LIVE·만료 배지 / 인원 바
     _components/LolClaimBoard.tsx  # 협곡 비관리자 본인 포지션 선점 보드 (Client)
+    _components/LolTeamReadonly.tsx  # 읽기 전용 팀 구성(현재 배정 / 결과 스냅샷 공용, winnerTeam 승·패 배지)
+    _components/LolResultPanel.tsx   # 관리 카드 '경기 결과' 블록(1팀/2팀 승리 · 결과 취소)
   login/                        # 사용자 로그인 (Discord OAuth 버튼)
   auth/callback/route.ts        # OAuth 코드 교환 + discord_id ↔ user_id 연결
   onboarding/                   # 첫 로그인 멤버 등록(MemberRegisterForm). "나중에 하기" 없음 — 멤버 행 없는 상태를 만들지 않는다
@@ -388,7 +391,7 @@ RLS가 없으면 누구나 anon 키로 테이블을 직접 읽고 쓸 수 있다
 - **A 그룹(공개 읽기):** `members`, `profile_frames` — `enable RLS` + `select using(true)` 정책만.
   공개 페이지가 anon으로 SELECT하므로 읽기는 열어두고, **쓰기 정책은 만들지 않아 브라우저 쓰기를 차단**한다.
 - **B 그룹(서버 전용):** `admins`, `sync_logs`, `custom_game_guests`,
-  `custom_game_teams`, `push_subscriptions` — `enable RLS`만, **정책 0개**. anon/authenticated 완전 차단, service role만 접근.
+  `custom_game_teams`, `custom_game_lol_results`, `custom_game_lol_result_players`, `push_subscriptions` — `enable RLS`만, **정책 0개**. anon/authenticated 완전 차단, service role만 접근.
   (`push_subscriptions`에 self-INSERT 정책을 주면 사용자가 콘솔에서 남의 `member_id`로 구독을 심어
   타인 기기로 알림을 보내거나 남의 구독을 지울 수 있다 — `members` self-UPDATE 금지와 같은 이유다.)
   (`admins`는 공개 select 정책조차 두지 않는다 — 관리자 명단은 anon 에게 노출되면 안 된다.)
@@ -500,6 +503,8 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 | `custom_game_teams` | 롤 내전 팀/포지션 배정(`lol-teams`) |
 | `steam_apps` | 스팀 앱 메타 + `is_multiplayer` 3-값 캐시 (true/false/null=분류 미확인). 앱당 1회 조회 후 영구 보관 |
 | `steam_owned_games` | 멤버별 보유 게임 + `playtime_forever`/`playtime_2weeks`(분). `/steam`이 읽는 유일한 소스 |
+| `custom_game_lol_results` | 롤 협곡 내전 결과 헤더(내전당 1행, `winner_team` 1\|2). 내전 FK cascade. RLS 정책 0개 |
+| `custom_game_lol_result_players` | 결과 기록 시점 팀 구성 스냅샷. 멤버 FK **set null**(추방돼도 행 유지). RLS 정책 0개 |
 | `push_subscriptions` | 웹 푸시 구독. **기기(브라우저)당 1행**, `endpoint` 전역 유니크, `member_id` FK cascade. RLS 정책 0개 |
 
 `members.discord_avatar_url` (20260729_discord_avatar.sql): Discord OAuth 세션의
@@ -791,6 +796,27 @@ rounds/teams/guests API 와 `rejectNonTftGame`은 삭제됐다(→ 404). 상세 
   수신은 `useCustomGamesRealtime().trigger` → 기존 디바운스·hidden 보류·R2·R3 재사용. 발신자는 self:false 라 직접 재조회. 위조 broadcast 는 재조회만 유발한다.
 - 상세 GET 은 `my_slot: { team_index, position } | null`을 준다. 비관리자 협곡 화면은 `LolClaimBoard`, 관리자는 기존 `LolTeamAssignPanel`.
 
+### 롤 협곡 내전 결과 · 멤버 내전 전적 ★
+
+마이그레이션: `scripts/sql/20261205_custom_game_lol_results.sql` (테이블 2 + RPC 3, 기존 테이블·publication 무변경).
+
+- **기록·수정은 `status ∈ ('ended','in_progress')`만**(recruiting 은 팀이 계속 바뀌므로 400, cancelled 400). 취소는 기록이 있으면 상태 무관.
+  권한은 `authorizeGameManage()`(관리자 OR 주최자). body 에서는 `winner_team`(1|2)만 읽고 `recorded_by`는 세션 member id.
+- **종료(end)와 별도 API**(`PUT|DELETE /api/custom-games/[id]/lol-result`). 종료 RPC·포인트 원장과 무관 — 결과 기록·수정·취소는 point_ledger 를 건드리지 않는다.
+- **스냅샷:** 최초 기록 때 `custom_game_teams`(round 1 + 외부인 라벨 또는 `getConfirmedMemberIds()` 확정 멤버 = `filterConfirmedSlots` 규칙)를
+  `custom_game_lol_result_players`로 복사한다. **수정은 승리 팀만 바꾸고 스냅샷은 유지** — 다시 뜨려면 '취소 → 재기록'.
+  `won` 컬럼은 없다(`team_index = winner_team`으로 계산). 양 팀 중 0명이면 `empty_team`, 멤버 0명이면 `no_members`(400). 5:5 아님은 허용(`incomplete`).
+- **추방:** 멤버 FK 는 `on delete set null`. ⚠ 추방 라우트 `CHILD_TABLES`에 두 테이블을 **추가하지 않는다** — 넣으면 그 경기 10인 구성이 깨진다.
+  내전 삭제는 cascade 로 결과·전적도 함께 사라진다(삭제 confirm 문구에 안내).
+- **RPC:** `record_lol_result` / `delete_lol_result` / `lol_custom_game_member_stats` — 전부 `security definer` + `search_path=''` + service_role 전용.
+  `record_lol_result`의 반환 컬럼은 **`out_` 접두사**(plpgsql 이름 충돌 42702 차단), TS 파싱(`lib/customGames/lolResults.ts`)도 같은 이름이다.
+  쓰기는 슬롯 RPC 와 같은 `pg_advisory_xact_lock('lol_slots:'||game_id)`로 직렬화. `custom_games for update` 금지.
+- **전적 공개 집계:** `/lol`(ISR)이 `fetchLolMemberStats()`(supabaseAdmin RPC, 세션 없음)로 승인 멤버만 group by 집계 → `LolCustomGameStats`.
+  `LOL_STATS_MIN_GAMES`(3) 이상만 순위, 미달은 하단 `opacity-70`. 외부인·추방 멤버·미승인 멤버는 집계 제외. 쓰기 성공 시 `revalidatePath('/lol')`.
+- **실시간:** 새 이벤트 없이 Presence broadcast `teams-changed`를 재사용한다(수신 → 상세 재조회 응답의 `lol_result`).
+- **degrade:** 미적용이면 상세 GET 200 + `lol_result_enabled:false`(결과 UI 숨김), PUT/DELETE 503 `migration_required`, `/lol` 섹션 숨김.
+- 순수 타입·정렬은 `lib/customGames/lolStats.ts`(클라 공용), 조회·RPC 파싱은 `lib/customGames/lolResults.ts`(`server-only`).
+
 ### 대기열은 저장하지 않고 순번에서 파생한다 ★
 
 `custom_game_participants`에 `status('confirmed'|'waitlisted')` 컬럼을 **만들지 않는다.**
@@ -820,6 +846,7 @@ self-INSERT/DELETE 정책을 만들면 사용자가 콘솔에서 `joined_at`을 
 | POST\|DELETE | `/api/custom-games/[id]/join` | 참가 신청 / 취소 |
 | DELETE | `/api/custom-games/[id]/participants/[participantId]` | 강퇴 |
 | POST | `/api/custom-games/[id]/end` | 종료 |
+| PUT\|DELETE | `/api/custom-games/[id]/lol-result` | 협곡 결과(승리 팀) 기록·수정 / 취소 (`canManageGame`) |
 | GET | `/api/steam/game-options?q=&multiplayer_only=` | 스팀 게임 후보 (로그인 + approved, DB만 조회) |
 
 **`my_participation` 필드 (목록·상세 GET, join POST 응답):** `position`(확정+대기 전체 1-based 순번, 하위호환) /
@@ -1010,3 +1037,4 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
 | 2026-12-01 | TFT 레거시 정리 | `20261201_drop_legacy_tft.sql`, 추방 라우트(`LEGACY_CHILD_TABLES`), 내전 PATCH, `types/supabase.ts`, `lib/profile/themes.ts`·globals.css 테마 규칙, `public/` 미참조 이미지 | TFT 시절 테이블·컬럼·함수 DROP(칭호 RPC 는 TFT 조건 제거 후 재정의), 미사용 코드·자산 삭제. 배포 먼저 → SQL 나중 |
 | 2026-12-02 | 관리자·상점 후속 정리 | `api/admin/members/update`·`admin/members/control` 수정 폼, `api/me/cosmetics/{purchase,equip}`, 추방 라우트 | 스팀만 가입 멤버를 관리자가 수정(라이엇 선택 입력), 효과 없는 프로필 테마 구매·장착 400 차단, 20261201 DROP 적용 완료로 `LEGACY_CHILD_TABLES` 제거 |
 | 2026-12-05 | lol_puuid 유니크 | `scripts/sql/20260914_riot_accounts_lol_puuid_uidx.sql`, `lib/members/{primaryAccount,riotAccountOps}.ts`, `lib/sync/doSyncMember.ts`, `lib/db/pgErrors.ts` | 같은 롤 계정(이름 변경 포함) 중복 등록 차단 |
+| 2026-12-05 | 롤 협곡 내전 결과·전적 | `lol-result` API, `lolResults.ts`·`lolStats.ts`, `LolResultPanel`·`LolTeamReadonly`, `/lol` 내전 전적, `20261205_custom_game_lol_results.sql` | 종료된 협곡 내전 승리 팀 기록(스냅샷) + 승인 멤버 내전 전적 공개 집계. 포인트 무관 |

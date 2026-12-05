@@ -14,6 +14,9 @@ import { isMissingColumnError } from '@/lib/db/pgErrors'
 import SafeAvatarImage from '@/app/components/SafeAvatarImage'
 import TitleBadges from '@/app/components/TitleBadges'
 import { getEquippedTitlesByMemberIds } from '@/lib/achievements/publicTitles'
+import { fetchLolMemberStats } from '@/lib/customGames/lolResults'
+import type { LolMemberStat } from '@/lib/customGames/lolStats'
+import LolCustomGameStats from '@/app/components/lol/LolCustomGameStats'
 
 export const revalidate = 60
 
@@ -102,9 +105,23 @@ export default async function LolPage() {
 
   if (error) console.error('Supabase error:', error)
 
+  const approvedMembers = (data ?? []) as LolMember[]
   // 스팀만으로 가입한 멤버(라이엇 미등록)는 롤 랭킹 대상이 아니다.
-  const members = ((data ?? []) as LolMember[]).filter((m) => m.riot_game_name)
-  const titlesByMember = await getEquippedTitlesByMemberIds(members.map((m) => m.id))
+  const members = approvedMembers.filter((m) => m.riot_game_name)
+  // ★ ISR 공유 캐시 — 세션·쿠키를 읽지 않는 service_role 공개 집계만 쓴다.
+  const [titlesByMember, customGameStats] = await Promise.all([
+    getEquippedTitlesByMemberIds(members.map((m) => m.id)),
+    fetchLolMemberStats(),
+  ])
+  // 내전 전적은 라이엇 등록 여부와 무관하게 승인 멤버 전체로 매칭한다. 집계 실패·미적용이면 섹션을 숨긴다.
+  const approvedById = new Map(approvedMembers.map((m) => [m.id, m]))
+  const lolStats: LolMemberStat[] | null = customGameStats.ok && !error
+    ? customGameStats.rows.flatMap((r) => {
+        const m = approvedById.get(r.member_id)
+        if (!m) return []
+        return [{ ...r, member_name: m.member_name, avatar_url: resolveAvatarUrl(m) }]
+      })
+    : null
   // 언랭(데이터 없음)은 compareRank 가 999 로 취급해 자동으로 최하단에 정렬된다.
   const sorted = [...members].sort((a, b) =>
     compareRank(
@@ -194,6 +211,8 @@ export default async function LolPage() {
             })}
           </ol>
         )}
+
+        {lolStats && <LolCustomGameStats stats={lolStats} />}
       </div>
     </main>
   )

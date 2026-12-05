@@ -16,6 +16,8 @@ import {
   splitParticipants,
 } from '@/lib/customGames/waitlist'
 import { LOL_ROUND, filterConfirmedSlots } from '@/lib/customGames/lolSlots'
+import { fetchLolResultRaw, type FetchLolResultRaw } from '@/lib/customGames/lolResults'
+import type { LolResultView } from '@/lib/customGames/lolStats'
 import {
   parseCapacity,
   parseGameKind,
@@ -59,8 +61,27 @@ export async function GET(_req: Request, ctx: Ctx) {
     .order('joined_at')
     .order('id')
 
+  // ── 롤 협곡 결과(스냅샷) — 이름·아바타는 아래 멤버 조회에 합쳐 한 번에 해석한다 ──
+  // 미적용(테이블 부재)·기타 오류 모두 상세 GET 은 200 을 유지하고 결과 UI 만 숨긴다.
+  const isRift = game.game_kind === 'lol' && game.lol_mode === 'rift'
+  let lolResultRaw: FetchLolResultRaw | null = null
+  if (isRift) {
+    lolResultRaw = await fetchLolResultRaw(id)
+    if (!lolResultRaw.ok && !lolResultRaw.missing) {
+      console.warn('[custom-games/detail] 내전 결과 조회 실패 — 결과 UI 를 숨긴다')
+    }
+  }
+  const lolResultIds = lolResultRaw?.ok
+    ? [
+        ...lolResultRaw.players.flatMap((p) => (p.member_id ? [p.member_id] : [])),
+        ...(lolResultRaw.header?.recorded_by ? [lolResultRaw.header.recorded_by] : []),
+      ]
+    : []
+
   const memberIds = (participantRows ?? []).map((p) => p.member_id)
-  const lookupIds = [...new Set([...memberIds, ...(game.host_member_id ? [game.host_member_id] : [])])]
+  const lookupIds = [
+    ...new Set([...memberIds, ...(game.host_member_id ? [game.host_member_id] : []), ...lolResultIds]),
+  ]
 
   const { data: memberData } = await withAvatarColumn((cols) =>
     supabaseAdmin
@@ -152,6 +173,28 @@ export async function GET(_req: Request, ctx: Ctx) {
 
   const mySlotRow = viewerMemberId ? lolTeams.find((t) => t.member_id === viewerMemberId) : undefined
 
+  let lolResult: LolResultView | null = null
+  if (lolResultRaw?.ok && lolResultRaw.header) {
+    const header = lolResultRaw.header
+    lolResult = {
+      winner_team: header.winner_team,
+      recorded_at: header.recorded_at,
+      updated_at: header.updated_at,
+      recorded_by_name: header.recorded_by ? memberMap.get(header.recorded_by)?.member_name ?? null : null,
+      players: lolResultRaw.players.map((p) => {
+        const m = p.member_id ? memberMap.get(p.member_id) : undefined
+        return {
+          team_index: p.team_index,
+          position: p.position,
+          member_id: p.member_id,
+          display_name: m?.member_name ?? p.display_name,
+          is_guest: p.is_guest,
+          avatar_url: m ? resolveAvatarUrl(m) : null,
+        }
+      }),
+    }
+  }
+
   const mine = viewerMemberId
     ? participants.find((p) => p.member_id === viewerMemberId) ?? null
     : null
@@ -169,6 +212,8 @@ export async function GET(_req: Request, ctx: Ctx) {
     guests,
     lol_teams: lolTeams,
     my_slot: mySlotRow ? { team_index: mySlotRow.team_index, position: mySlotRow.position } : null,
+    lol_result_enabled: Boolean(lolResultRaw?.ok),
+    lol_result: lolResult,
     can_manage: canManageGame(game, viewerMemberId, viewer?.isAdmin ?? false),
     my_participation: mine
       ? {

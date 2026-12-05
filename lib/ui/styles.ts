@@ -95,7 +95,7 @@ export const BADGE = {
 } as const
 
 // 행 단위 작은 버튼. BTN_BASE 와 min-h 가 달라 별도 베이스를 둔다(클래스 덮어쓰기 충돌 방지).
-const BTN_SM_BASE =
+export const BTN_SM_BASE =
   'inline-flex min-h-9 items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 disabled:opacity-50 disabled:pointer-events-none'
 export const BTN_SM_PRIMARY = `${BTN_SM_BASE} bg-brand text-white hover:bg-brand/90`
 export const BTN_SM_GHOST = `${BTN_SM_BASE} bg-brand/12 text-brand-ink hover:bg-brand/20`

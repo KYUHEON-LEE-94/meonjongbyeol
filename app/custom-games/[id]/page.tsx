@@ -12,13 +12,15 @@ import KakaoShareButton from '@/app/components/share/KakaoShareButton'
 import SteamGamePicker, { type SteamGameSelection } from '@/app/custom-games/_components/SteamGamePicker'
 import LolTeamAssignPanel, {
   EMPTY_LOL_DRAFT,
-  TEAM_STYLES,
   nameInitial,
   type LolGuestCard,
   type LolSlot,
   type LolTeamDraft,
 } from '@/app/custom-games/_components/LolTeamAssignPanel'
 import LolClaimBoard, { type ClaimBoardMember, type MySlot } from '@/app/custom-games/_components/LolClaimBoard'
+import LolTeamReadonly, { type LolReadonlyRow } from '@/app/custom-games/_components/LolTeamReadonly'
+import LolResultPanel from '@/app/custom-games/_components/LolResultPanel'
+import type { LolResultView } from '@/lib/customGames/lolStats'
 import { LOL_POSITIONS, type LolPosition } from '@/lib/customGames/constants'
 import { effectiveMemberCapacity } from '@/lib/customGames/waitlist'
 import {
@@ -30,7 +32,6 @@ import {
   lolModeBadge,
   lolTierClass,
   openNativePicker,
-  positionLabel,
   effectiveStatusBadgeClass,
   effectiveStatusLabel,
   isQuickGame,
@@ -217,6 +218,10 @@ export default function CustomGameDetailPage() {
   // 비관리자 본인 슬롯 선점
   const [mySlot, setMySlot] = useState<MySlot>(null)
   const [claimingKey, setClaimingKey] = useState<string | null>(null)
+  // 롤 협곡 경기 결과(스냅샷). lolResultEnabled=false 면(미적용·협곡 아님) 결과 UI 를 전부 숨긴다.
+  const [lolResult, setLolResult] = useState<LolResultView | null>(null)
+  const [lolResultEnabled, setLolResultEnabled] = useState(false)
+  const [savingResult, setSavingResult] = useState(false)
 
   // 관리자 멤버 추가 상태 (다중 선택 → 한 번에 추가)
   const [showMemberAdd, setShowMemberAdd] = useState(false)
@@ -309,6 +314,8 @@ export default function CustomGameDetailPage() {
       setGuests(body.guests ?? [])
       setLolTeams(body.lol_teams ?? [])
       setMySlot(body.my_slot ?? null)
+      setLolResult((body.lol_result ?? null) as LolResultView | null)
+      setLolResultEnabled(Boolean(body.lol_result_enabled))
       setCanManage(Boolean(body.can_manage))
       setMyParticipation(body.my_participation ?? null)
       setMigrationRequired(Boolean(body.migration_required))
@@ -544,7 +551,8 @@ export default function CustomGameDetailPage() {
   }
 
   const handleDelete = async () => {
-    if (!confirm('이 내전을 삭제하시겠습니까? 모든 참가 신청이 함께 삭제됩니다.')) return
+    const resultNote = isRift && lolResult ? '\n기록된 경기 결과와 전적도 함께 삭제됩니다.' : ''
+    if (!confirm(`이 내전을 삭제하시겠습니까? 모든 참가 신청이 함께 삭제됩니다.${resultNote}`)) return
     setDeleting(true)
     try {
       const res = await fetch(`/api/custom-games/${gameId}`, { method: 'DELETE' })
@@ -565,11 +573,79 @@ export default function CustomGameDetailPage() {
       const res = await fetch(`/api/custom-games/${gameId}/end`, { method: 'POST' })
       const body = await res.json()
       if (!res.ok) { showMsg('error', body.error ?? '종료 실패'); return }
-      showMsg('success', '내전이 종료되었습니다')
+      showMsg('success', isRift && lolResultEnabled ? '내전이 종료되었습니다 · 승리 팀을 기록해주세요' : '내전이 종료되었습니다')
       await loadDetail()
     } catch { showMsg('error', '종료 중 오류가 발생했습니다') }
     finally { setEnding(false) }
   }
+
+  // ── 롤 협곡 경기 결과 ─────────────────────────────────────────────
+  const handleSetResult = async (team: 1 | 2) => {
+    if (lolResult) {
+      if (lolResult.winner_team === team) return
+      if (!confirm(`승리 팀을 ${team}팀으로 변경할까요?`)) return
+    } else {
+      const t1 = lolTeams.filter((t) => t.team_index === 1 && (t.member_id || t.guest_name)).length
+      const t2 = lolTeams.filter((t) => t.team_index === 2 && (t.member_id || t.guest_name)).length
+      const half = game ? game.capacity / 2 : 5
+      if ((t1 !== half || t2 !== half) && !confirm(`팀 인원이 ${half}:${half}가 아닙니다(${t1}:${t2}). 그래도 기록할까요?`)) return
+    }
+    setSavingResult(true)
+    try {
+      const res = await fetch(`/api/custom-games/${gameId}/lol-result`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ winner_team: team }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) { showMsg('error', body.error ?? '결과 기록 실패'); return }
+      showMsg('success', body.status === 'updated' ? `승리 팀을 ${team}팀으로 변경했습니다` : `${team}팀 승리로 기록했습니다`)
+      if (body.status !== 'noop') notifyTeamsChanged()
+      await loadDetail({ silent: true })
+    } catch { showMsg('error', '결과 기록 중 오류가 발생했습니다') }
+    finally { setSavingResult(false) }
+  }
+
+  const handleClearResult = async () => {
+    if (!confirm('기록된 경기 결과를 취소할까요? 이 경기의 전적도 함께 사라집니다.')) return
+    setSavingResult(true)
+    try {
+      const res = await fetch(`/api/custom-games/${gameId}/lol-result`, { method: 'DELETE' })
+      const body = await res.json().catch(() => ({}))
+      if (!res.ok) { showMsg('error', body.error ?? '결과 취소 실패'); return }
+      showMsg('success', '경기 결과를 취소했습니다')
+      if (body.status === 'deleted') notifyTeamsChanged()
+      await loadDetail({ silent: true })
+    } catch { showMsg('error', '결과 취소 중 오류가 발생했습니다') }
+    finally { setSavingResult(false) }
+  }
+
+  // 읽기 전용 팀 구성: 결과가 있으면 스냅샷(추방 후에도 그 경기 구성 유지), 없으면 현재 배정.
+  const readonlyTeamRows = useMemo<LolReadonlyRow[]>(() => {
+    if (lolResult) {
+      return lolResult.players.map((p) => ({
+        team_index: p.team_index,
+        position: p.position,
+        member_id: p.member_id,
+        name: p.display_name,
+        avatar_url: p.avatar_url,
+        is_guest: p.is_guest,
+      }))
+    }
+    return lolTeams
+      .filter((t) => t.member_id || t.guest_name)
+      .map((t) => {
+        const teamMember = t.member_id ? confirmedList.find((p) => p.member_id === t.member_id) : undefined
+        return {
+          team_index: t.team_index,
+          position: t.position,
+          member_id: t.member_id,
+          name: t.member_id ? teamMember?.member_name ?? '알 수 없음' : t.guest_name ?? '알 수 없음',
+          avatar_url: teamMember?.avatar_url ?? null,
+          is_guest: !t.member_id,
+        }
+      })
+  }, [lolResult, lolTeams, confirmedList])
 
   // ── 롤 팀 배정 핸들러 ─────────────────────────────────────────────
   // 낙관적 동시성: 로드 시점에 본 서버 배정을 그대로 돌려보낸다(guest_name 등 가공 금지).
@@ -966,6 +1042,9 @@ export default function CustomGameDetailPage() {
                   {isLol && lolModeBadge(game.lol_mode) && (
                     <span className={HERO_CHIP}>{lolModeBadge(game.lol_mode)}</span>
                   )}
+                  {isRift && lolResult && (
+                    <span className={HERO_CHIP}>{lolResult.winner_team}팀 승리</span>
+                  )}
                   {quickState === 'live' && (
                     <span className={HERO_CHIP}>
                       <span className="live-pulse h-1.5 w-1.5 rounded-full bg-white" aria-hidden="true" />
@@ -1322,7 +1401,10 @@ export default function CustomGameDetailPage() {
                         </button>
                       </div>
                     )}
-                    {canManage && !isClosed ? (
+                    {isRift && lolResult ? (
+                      // 결과가 기록된 경기는 스냅샷 기준 구성 + 승/패를 보여준다.
+                      <LolTeamReadonly rows={readonlyTeamRows} isRift winnerTeam={lolResult.winner_team} />
+                    ) : canManage && !isClosed ? (
                       <LolTeamAssignPanel
                         participants={lolParticipants}
                         guests={lolPoolGuests}
@@ -1354,73 +1436,7 @@ export default function CustomGameDetailPage() {
                       />
                     ) : (
                       // 관리 권한이 없거나 종료된 내전은 읽기 전용 팀 구성만 보여준다.
-                      lolTeams.length > 0 && (
-                        <section className={`${CARD} p-5 sm:p-6`} aria-label="팀 구성">
-                          <h2 className={H2}>팀 구성</h2>
-                          <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-                            {([1, 2] as const).map((teamIndex) => {
-                              const rows = lolTeams
-                                .filter((t) => t.team_index === teamIndex && (t.member_id || t.guest_name))
-                                .sort((a, b) => {
-                                  if (!isRift) return 0
-                                  return LOL_POSITIONS.indexOf(a.position as (typeof LOL_POSITIONS)[number]) -
-                                    LOL_POSITIONS.indexOf(b.position as (typeof LOL_POSITIONS)[number])
-                                })
-                              const ts = TEAM_STYLES[teamIndex - 1]
-                              return (
-                                <div key={teamIndex} className={`rounded-2xl border p-3 sm:p-4 ${ts.bg}`}>
-                                  <div className="mb-3 flex items-center gap-2">
-                                    <span className={`h-2.5 w-2.5 rounded-full ${ts.dot}`} aria-hidden="true" />
-                                    <span className={`text-sm font-black ${ts.text}`}>{ts.label}</span>
-                                    <span className="ml-auto font-display text-xs font-bold tabular-nums text-muted">{rows.length}명</span>
-                                  </div>
-                                  <div className="flex flex-col gap-2">
-                                    {rows.length === 0 && <p className="text-xs text-subtle">미배정</p>}
-                                    {rows.map((t, i) => {
-                                      const teamMember = t.member_id
-                                        ? confirmedList.find((p) => p.member_id === t.member_id)
-                                        : undefined
-                                      const name = t.member_id
-                                        ? teamMember?.member_name ?? '알 수 없음'
-                                        : t.guest_name ?? '알 수 없음'
-                                      return (
-                                        <div key={`${t.member_id ?? t.guest_name}-${t.position ?? ''}`} className="flex items-center gap-2">
-                                          <span className={`w-12 shrink-0 rounded-lg py-1 text-center text-[11px] font-bold ${ts.pill}`}>
-                                            {isRift ? positionLabel(t.position) : `${i + 1}`}
-                                          </span>
-                                          <div className="flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-xl bg-surface-raised px-2 py-1.5 ring-1 ring-line">
-                                            {t.member_id ? (
-                                              <MemberAvatar
-                                                src={teamMember?.avatar_url}
-                                                name={name}
-                                                size={28}
-                                                className="h-7 w-7 shrink-0 rounded-lg bg-brand/15 text-xs font-black text-brand-ink"
-                                              />
-                                            ) : (
-                                              <span
-                                                aria-hidden="true"
-                                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-warn/15 text-xs font-black text-warn-ink"
-                                              >
-                                                {nameInitial(name)}
-                                              </span>
-                                            )}
-                                            <span className="truncate text-sm font-bold text-fg">{name}</span>
-                                            {!t.member_id && t.guest_name && (
-                                              <span className="ml-auto shrink-0 rounded-full bg-warn/15 px-1.5 py-0.5 text-[10px] font-black text-warn-ink">
-                                                외부인
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-                                      )
-                                    })}
-                                  </div>
-                                </div>
-                              )
-                            })}
-                          </div>
-                        </section>
-                      )
+                      lolTeams.length > 0 && <LolTeamReadonly rows={readonlyTeamRows} isRift={isRift} />
                     )}
                   </>
                 )}
@@ -1451,6 +1467,15 @@ export default function CustomGameDetailPage() {
                       </button>
                     )}
                   </div>
+                  {isRift && lolResultEnabled && (
+                    <LolResultPanel
+                      status={game.status}
+                      result={lolResult}
+                      saving={savingResult}
+                      onSetWinner={handleSetResult}
+                      onClear={handleClearResult}
+                    />
+                  )}
                   {/* 삭제는 종료된 내전에도 노출한다 — 위험 행동이라 시각적 강조를 낮춘다(확인 대화상자 유지). */}
                   <div className={`${isClosed ? 'mt-3' : 'mt-4 border-t border-line pt-3'} flex justify-center`}>
                     <button

@@ -277,6 +277,25 @@ export type CustomGameTeam = {
   created_at: string
 }
 
+export type CustomGameLolResult = {
+  game_id: string
+  winner_team: 1 | 2
+  recorded_by: string | null
+  recorded_at: string
+  updated_at: string
+}
+
+export type CustomGameLolResultPlayer = {
+  id: number
+  game_id: string
+  team_index: 1 | 2
+  position: string | null
+  member_id: string | null // 추방 시 null(set null). 스냅샷 이름(display_name)은 남는다
+  guest_name: string | null
+  display_name: string
+  is_guest: boolean
+}
+
 export type CustomGameParticipant = {
   id: string
   custom_game_id: string
@@ -468,6 +487,28 @@ export interface Database {
         Relationships: []
         Update: Optional<CustomGameTeam>
       }
+      /** 20261205 — 롤 협곡 내전 결과 헤더(내전당 1행). RLS 정책 0개(B 그룹) */
+      custom_game_lol_results: {
+        Row: CustomGameLolResult
+        Insert: Optional<Omit<CustomGameLolResult, 'game_id' | 'winner_team'>> & {
+          game_id: string
+          winner_team: 1 | 2
+        }
+        Relationships: []
+        Update: Optional<CustomGameLolResult>
+      }
+      /** 20261205 — 기록 시점 팀 구성 스냅샷. 멤버 FK on delete set null. RLS 정책 0개(B 그룹) */
+      custom_game_lol_result_players: {
+        Row: CustomGameLolResultPlayer
+        Insert: Optional<Omit<CustomGameLolResultPlayer, 'id'>> & {
+          game_id: string
+          team_index: 1 | 2
+          display_name: string
+          is_guest: boolean
+        }
+        Relationships: []
+        Update: Optional<CustomGameLolResultPlayer>
+      }
     }
     Views: {
       /** distinct on (member_id) — is_primary desc, account_no asc */
@@ -505,6 +546,32 @@ export interface Database {
       finish_steam_featured_deal_sync: {
         Args: { p_lock_token: string; p_success: boolean }
         Returns: { status: 'finished' | 'not_owner'; last_success_at: string | null }[]
+      }
+      /** 20261205 — service_role 전용. 반환 컬럼은 out_ 접두사(plpgsql 이름 충돌 차단) */
+      record_lol_result: {
+        Args: { p_game_id: string; p_winner_team: number; p_recorded_by: string | null; p_confirmed: string[] }
+        Returns: {
+          out_status: 'recorded' | 'updated' | 'noop' | 'not_found' | 'not_rift' | 'not_ended' | 'invalid' | 'empty_team' | 'no_members'
+          out_winner_team: number | null
+          out_team1_count: number
+          out_team2_count: number
+          out_member_count: number
+        }[]
+      }
+      delete_lol_result: {
+        Args: { p_game_id: string }
+        Returns: 'deleted' | 'none'
+      }
+      lol_custom_game_member_stats: {
+        Args: Record<string, never>
+        Returns: {
+          out_member_id: string
+          out_games: number
+          out_wins: number
+          out_losses: number
+          out_last_played_at: string | null
+          out_recent: string
+        }[]
       }
       replace_steam_featured_deal_snapshot: {
         Args: { p_lock_token: string; p_deals: Json }
