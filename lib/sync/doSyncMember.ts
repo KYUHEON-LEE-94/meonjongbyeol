@@ -11,7 +11,9 @@ import {
 import { isMissingColumnError } from '@/lib/db/pgErrors'
 import { notifyTierPromotion } from '@/lib/discord/notify'
 import {
+  LOL_PUUID_SYNC_CONFLICT_MESSAGE,
   ensurePrimaryAccount,
+  isLolPuuidConflict,
   listRiotAccounts,
   mirrorPrimaryToMember,
   pickPrimaryAccount,
@@ -142,6 +144,13 @@ export async function doSyncMember(memberId: string) {
       .eq('member_id', memberId)
 
   let { error: accountError } = await updateAccount(withPuuid)
+  // ★ 같은 롤 계정이 이미 다른 행에 lol_puuid 로 등록돼 있다(20260914 부분 유니크).
+  //   랭크만 저장하는 degrade 는 금지 — 남의 계정 랭크가 이 멤버 랭킹에 오른다.
+  //   update 실패라 riot_accounts 무변경, mirror 이전이라 members 무변경. 409 는 재시도 대상이 아니다.
+  //   ⚠ error.message/details(puuid 원문)는 싣지 않고 고정 문구만 쓴다.
+  if (accountError && isLolPuuidConflict(accountError)) {
+    throw new SyncError(LOL_PUUID_SYNC_CONFLICT_MESSAGE, 409)
+  }
   // 20260729_lol_puuid.sql 미적용이면 42703. 랭크 값만이라도 저장한다(크론이 죽으면 안 된다).
   if (accountError && isMissingColumnError(accountError)) {
     warnRiotOnce(

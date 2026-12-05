@@ -124,7 +124,7 @@ app/
 
 lib/
   db/
-    pgErrors.ts                 # 42703·PGRST204/23505/23514/PGRST202·42883 판별 (마이그레이션 degrade 단일 지점)
+    pgErrors.ts                 # 42703·PGRST204/23505/23514/PGRST202·42883 판별 (마이그레이션 degrade 단일 지점) + isUniqueViolationOn(인덱스명)
                                 # ★ 컬럼 부재는 코드가 2개다: SELECT=42703(Postgres), INSERT/UPDATE payload=PGRST204(PostgREST 스키마 캐시)
   supabase.ts                   # anon 클라이언트 + 브라우저 클라이언트
   supabaseAdmin.ts              # service role 클라이언트 (서버 전용)
@@ -324,7 +324,12 @@ Riot 키는 `RIOT_LOL_API_KEY` **하나만** 쓴다(`RIOT_API_KEY`·`RIOT_TFT_*`
   Riot ID 수정 경로는 cleared를 펼친 **뒤에** 검증된 새 값을 덮어쓴다: `{ ...CLEARED_RANK_COLUMNS, lol_puuid: resolved }`
 - 키가 없으면 `hasLolKey()`가 false → 등록 검증은 `unverified`(등록 허용), 동기화는 `SyncError 500`
   ('LoL API를 사용할 수 없습니다'). 403도 같은 degrade(경고는 `warnOnce`로 1회)
-- 후속 과제: 같은 계정 중복 등록 방어가 `(lower(game_name), lower(tagline))` 유니크만 남았다 → `lol_puuid` 부분 유니크 인덱스 검토
+- 같은 계정 중복 등록(Riot ID 문자열이 바뀐 같은 계정 포함)은 `riot_accounts_lol_puuid_uidx`
+  (`unique (lol_puuid) where lol_puuid is not null`, `20260914_riot_accounts_lol_puuid_uidx.sql`)가 막는다.
+  판별은 `isLolPuuidConflict()`(`primaryAccount.ts`, 인덱스명 따옴표 매칭 = `pgErrors.isUniqueViolationOn`). 사용자/관리자 경로 → 409 전용 문구,
+  동기화 → `SyncError 409` 고정 문구(재시도 없음, riot_accounts·members 무변경). **랭크만 저장하는 degrade 금지**(남의 랭크).
+  ⚠ 23505 `details`에 puuid 원문이 있으므로 응답·로그·`last_sync_error`에 싣지 않는다.
+  잔여: `ensurePrimaryAccount` 경로는 lol_puuid 를 null 로 저장하므로 중복이 첫 동기화에서야 `SyncError 409`로 드러난다
 
 **최초 동기화 전까지 `/lol`은 빈 상태(EmptyState)가 정상이다.**
 
@@ -557,7 +562,7 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 ## 다중 라이엇 계정 · 대표 계정 (`riot_accounts`)
 
 `scripts/sql/20260726_riot_accounts.sql`. 멤버당 라이엇 계정 최대 3개, 그중 **대표 1개만** 공개 랭킹에 노출된다.
-`scripts/sql/20260729_lol_puuid.sql` — `riot_accounts.lol_puuid` (LoL 키 전용 PUUID). 인덱스 0개, 백필 불가.
+`scripts/sql/20260729_lol_puuid.sql` — `riot_accounts.lol_puuid` (LoL 키 전용 PUUID). 백필 불가. 인덱스는 `20260914`에서 부분 유니크 추가.
 
 ### members는 계속 1인 1행이다 ★
 
@@ -576,10 +581,10 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 |---|---|
 | 최대 3개 | `unique (member_id, account_no)` + `check (account_no between 1 and 3)`. 앱의 select→insert는 동시요청에 반드시 뚫린다 |
 | 대표 ≤1 | `unique (member_id) where is_primary` |
-| 타인 계정 선점 | `unique (riot_puuid)`, `unique (lower(game_name), lower(tagline))` |
+| 타인 계정 선점 | `unique (riot_puuid)`, `unique (lower(game_name), lower(tagline))`, `unique (lol_puuid) where lol_puuid is not null`(Riot ID 변경 우회 차단) |
 | 대표 ≥1 | **강제하지 않는다.** 아래 파생 규칙으로 "대표 없음"을 관측 불가능하게 만든다 |
 
-전부 `23505` → **409** 매핑.
+전부 `23505` → **409** 매핑(동기화 경로의 lol_puuid 위반은 `SyncError 409`).
 
 ### 대표는 파생한다 — 자동 승격 UPDATE를 만들지 않는다 ★
 
@@ -1004,3 +1009,4 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
 | 2026-11-30 | 카카오톡 공유 | `KakaoShareButton`, `lib/client/kakao.ts`, 내전 상세·목록 생성·`HomeCalendar`, globals.css 토큰 | 단톡방 자동 게시 API 부재 → 버튼 한 번 공유 + Web Share/링크 복사 폴백 |
 | 2026-12-01 | TFT 레거시 정리 | `20261201_drop_legacy_tft.sql`, 추방 라우트(`LEGACY_CHILD_TABLES`), 내전 PATCH, `types/supabase.ts`, `lib/profile/themes.ts`·globals.css 테마 규칙, `public/` 미참조 이미지 | TFT 시절 테이블·컬럼·함수 DROP(칭호 RPC 는 TFT 조건 제거 후 재정의), 미사용 코드·자산 삭제. 배포 먼저 → SQL 나중 |
 | 2026-12-02 | 관리자·상점 후속 정리 | `api/admin/members/update`·`admin/members/control` 수정 폼, `api/me/cosmetics/{purchase,equip}`, 추방 라우트 | 스팀만 가입 멤버를 관리자가 수정(라이엇 선택 입력), 효과 없는 프로필 테마 구매·장착 400 차단, 20261201 DROP 적용 완료로 `LEGACY_CHILD_TABLES` 제거 |
+| 2026-12-05 | lol_puuid 유니크 | `scripts/sql/20260914_riot_accounts_lol_puuid_uidx.sql`, `lib/members/{primaryAccount,riotAccountOps}.ts`, `lib/sync/doSyncMember.ts`, `lib/db/pgErrors.ts` | 같은 롤 계정(이름 변경 포함) 중복 등록 차단 |

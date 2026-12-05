@@ -26,6 +26,25 @@ export function isUniqueViolation(error: PgErrorLike): boolean {
   return error?.code === '23505'
 }
 
+/** message/details 까지 보는 판별용. supabase-js PostgrestError 가 그대로 들어맞는다. */
+export type PgErrorDetailLike =
+  | { code?: string | null; message?: string | null; details?: string | null }
+  | null
+  | undefined
+
+/**
+ * 특정 유니크 인덱스/제약 위반(23505)인지 이름으로 판별한다.
+ *
+ * 따옴표까지 포함해 매칭한다 — `riot_accounts_puuid_uidx` 는 `riot_accounts_lol_puuid_uidx` 의
+ * 부분 문자열이라 따옴표 없이 찾으면 오매칭된다.
+ * ⚠ details 에는 키 원문(예: puuid)이 들어 있다. 판별에만 쓰고 응답·로그에 싣지 않는다.
+ */
+export function isUniqueViolationOn(error: PgErrorDetailLike, indexName: string): boolean {
+  if (!isUniqueViolation(error)) return false
+  const needle = `"${indexName}"`
+  return (error?.message ?? '').includes(needle) || (error?.details ?? '').includes(needle)
+}
+
 /** 23514 = check_violation. DB CHECK가 앱보다 엄격한 구버전 스키마 신호. */
 export function isCheckViolation(error: PgErrorLike): boolean {
   return error?.code === '23514'

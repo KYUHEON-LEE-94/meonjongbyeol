@@ -11,6 +11,7 @@ import {
   REQUIRE_REAPPROVAL_ON_RIOT_ID_CHANGE,
   RIOT_ACCOUNTS_MIGRATION_MESSAGE,
   type RiotAccountRow,
+  isLolPuuidConflict,
   isMissingTableError,
   isUniqueViolation,
   listRiotAccounts,
@@ -64,6 +65,15 @@ function duplicateMessage(actor: RiotOpCtx['actor'], variant: 'add' | 'update'):
     : '이미 등록된 라이엇 ID입니다. 관리자에게 문의해주세요.'
 }
 
+/** lol_puuid 부분 유니크(20260914) 위반 — Riot ID 문자열이 바뀐 같은 계정일 수 있다. */
+function lolAccountTakenMessage(actor: RiotOpCtx['actor']): string {
+  return actor === 'admin'
+    ? '이미 다른 멤버에게 등록된 롤 계정입니다. (Riot ID가 바뀐 계정일 수 있습니다)'
+    : '이미 다른 멤버가 등록한 롤 계정입니다. Riot ID가 바뀐 계정일 수 있어요. 관리자에게 문의해주세요.'
+}
+
+const SAME_LOL_ACCOUNT_IN_SLOTS_MESSAGE = '이미 등록한 계정입니다. 이전 Riot ID로 등록된 슬롯이 있어요.'
+
 function shouldReapprove(ctx: RiotOpCtx, policy: boolean): boolean {
   return ctx.actor === 'self' && policy && ctx.memberStatus === 'approved'
 }
@@ -116,6 +126,12 @@ export async function addRiotAccount(ctx: RiotOpCtx, body: unknown): Promise<Rio
     return { ok: false, status: 400, message: RIOT_ID_NOT_FOUND_MESSAGE }
   }
 
+  // LoL 키 기준 puuid 는 lol_puuid 에만 저장한다(riot_puuid 는 레거시 동결). 확인 불가면 null — 동기화가 lazy 발급한다.
+  const lolPuuid = verification.status === 'ok' ? verification.puuid : null
+  if (lolPuuid && accounts.some((a) => a.lol_puuid === lolPuuid)) {
+    return { ok: false, status: 409, message: SAME_LOL_ACCOUNT_IN_SLOTS_MESSAGE }
+  }
+
   const isFirst = accounts.length === 0
 
   const baseRow = {
@@ -126,8 +142,6 @@ export async function addRiotAccount(ctx: RiotOpCtx, body: unknown): Promise<Rio
     riot_game_name: parsed.value.riot_game_name,
     riot_tagline: parsed.value.riot_tagline,
   }
-  // LoL 키 기준 puuid 는 lol_puuid 에만 저장한다(riot_puuid 는 레거시 동결). 확인 불가면 null — 동기화가 lazy 발급한다.
-  const lolPuuid = verification.status === 'ok' ? verification.puuid : null
   const insertAccount = (row: Record<string, string | number | boolean | null>) =>
     supabaseAdmin.from('riot_accounts').insert(row).select('id').single()
 
@@ -138,7 +152,11 @@ export async function addRiotAccount(ctx: RiotOpCtx, body: unknown): Promise<Rio
   }
 
   if (error || !created) {
-    // 슬롯 경합·중복 Riot ID 모두 DB 유니크가 유일한 원자적 방어선이다.
+    // 슬롯 경합·중복 Riot ID·같은 롤 계정 모두 DB 유니크가 유일한 원자적 방어선이다.
+    // lol_puuid 위반을 먼저 본다 — 일반 23505 문구("라이엇 ID")로는 이름이 바뀐 계정임을 알 수 없다.
+    if (isLolPuuidConflict(error)) {
+      return { ok: false, status: 409, message: lolAccountTakenMessage(ctx.actor) }
+    }
     if (isUniqueViolation(error)) {
       return { ok: false, status: 409, message: duplicateMessage(ctx.actor, 'add') }
     }
@@ -198,6 +216,9 @@ export async function updateRiotAccount(ctx: RiotOpCtx, accountId: string, body:
     return { ok: false, status: 400, message: RIOT_ID_NOT_FOUND_MESSAGE }
   }
   const resolvedPuuid = verification.status === 'ok' ? verification.puuid : null
+  if (resolvedPuuid && accounts.some((a) => a.id !== accountId && a.lol_puuid === resolvedPuuid)) {
+    return { ok: false, status: 409, message: SAME_LOL_ACCOUNT_IN_SLOTS_MESSAGE }
+  }
 
   const isPrimary = pickPrimaryAccount(accounts)?.id === accountId
 
@@ -223,6 +244,9 @@ export async function updateRiotAccount(ctx: RiotOpCtx, accountId: string, body:
   }
 
   if (error) {
+    if (isLolPuuidConflict(error)) {
+      return { ok: false, status: 409, message: lolAccountTakenMessage(ctx.actor) }
+    }
     if (isUniqueViolation(error)) {
       return { ok: false, status: 409, message: duplicateMessage(ctx.actor, 'update') }
     }

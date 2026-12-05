@@ -1,7 +1,13 @@
 import 'server-only'
 import { NextResponse } from 'next/server'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
-import { isMissingColumnError } from '@/lib/db/pgErrors'
+import {
+  type PgErrorDetailLike,
+  isMissingColumnError,
+  isMissingTableError,
+  isUniqueViolation,
+  isUniqueViolationOn,
+} from '@/lib/db/pgErrors'
 
 /**
  * 대표 계정의 Riot ID *문자열*이 바뀌면 재승인을 요구할지 여부.
@@ -58,20 +64,20 @@ export const RIOT_ACCOUNT_COLUMNS = `${RIOT_ACCOUNT_COLUMNS_BASE}, lol_puuid`
 export const RIOT_ACCOUNTS_MIGRATION_MESSAGE =
   '다중 라이엇 계정 기능이 아직 활성화되지 않았습니다. 관리자에게 문의해주세요. (scripts/sql/20260726_riot_accounts.sql 미적용)'
 
-type PgErrorLike = { code?: string | null } | null | undefined
+// 판별 헬퍼는 pgErrors 단일 지점. 기존 import 경로(riotAccountOps 등) 호환을 위해 재export 한다.
+export { isMissingTableError, isUniqueViolation }
 
-/**
- * 42P01 = undefined_table (직접 SQL), PGRST205 = PostgREST 스키마 캐시에 테이블 없음.
- * 마이그레이션 미적용 상태를 500이 아니라 안내로 구분하기 위한 신호.
- */
-export function isMissingTableError(error: PgErrorLike): boolean {
-  return error?.code === '42P01' || error?.code === 'PGRST205'
+/** scripts/sql/20260914_riot_accounts_lol_puuid_uidx.sql 의 인덱스명과 반드시 같아야 한다. */
+export const LOL_PUUID_UNIQUE_INDEX = 'riot_accounts_lol_puuid_uidx'
+
+/** 같은 롤 계정(lol_puuid)이 이미 다른 행에 등록돼 있다는 23505. ⚠ details 의 puuid 원문은 쓰지 않는다. */
+export function isLolPuuidConflict(error: PgErrorDetailLike): boolean {
+  return isUniqueViolationOn(error, LOL_PUUID_UNIQUE_INDEX)
 }
 
-/** 23505 = unique_violation. 슬롯 초과·중복 Riot ID·대표 중복을 409로 매핑할 때 사용한다. */
-export function isUniqueViolation(error: PgErrorLike): boolean {
-  return error?.code === '23505'
-}
+/** 동기화 경로 고정 문구. sync_logs·관리자 화면에 그대로 노출되므로 DB 원문을 섞지 않는다. */
+export const LOL_PUUID_SYNC_CONFLICT_MESSAGE =
+  '이미 다른 멤버(또는 다른 슬롯)에 등록된 롤 계정입니다 — 관리자가 중복 계정을 정리해야 합니다.'
 
 export function riotAccountsMigrationResponse(): NextResponse {
   return NextResponse.json(
