@@ -233,6 +233,7 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
                             endpoint={`/api/admin/discord-activity/member?memberId=${row.memberId}`}
                             from={data.period.from}
                             to={data.period.to}
+                            showVoiceStates
                           />
                         ) : (
                           <p id={panelId} className="border-t border-line bg-surface-2/40 px-5 py-4 text-sm text-muted">

@@ -49,6 +49,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ memberId
     return NextResponse.json({ error: '멤버를 찾을 수 없습니다.' }, { status: 404, headers: NO_STORE })
   }
 
-  const result = await buildDiscordMemberDetailResponse(member.discord_id, period)
+  const result = await buildDiscordMemberDetailResponse(member.discord_id, period, { includeVoiceStates: false })
   return NextResponse.json(result, { headers: NO_STORE })
 }

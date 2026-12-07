@@ -40,10 +40,12 @@ type Props = {
   to: string
   /** aria-controls 대상 id */
   id?: string
+  /** 음성 상태(마이크 끔·방장 뮤트) 카드·열 표시 — 관리자 화면만 true. 공개 API 는 값 자체를 주지 않는다. */
+  showVoiceStates?: boolean
 }
 
 /** Discord 활동 멤버 상세(펼침 패널 본문). 마운트(=펼침) 시에만 조회한다. */
-export default function DiscordMemberDetail({ endpoint, from, to, id }: Props) {
+export default function DiscordMemberDetail({ endpoint, from, to, id, showVoiceStates = false }: Props) {
   const url = buildUrl(endpoint, from, to)
   // 결과를 url 과 함께 보관하고 렌더에서 파생한다(effect 안 동기 setState 금지).
   const [result, setResult] = useState<{ url: string; state: LoadState } | null>(null)
@@ -88,7 +90,7 @@ export default function DiscordMemberDetail({ endpoint, from, to, id }: Props) {
     <div id={id} className="space-y-4 border-t border-line bg-surface-2/40 px-3 py-4 sm:px-5">
       {state.kind === 'loading' && <DetailSkeleton />}
       {state.kind === 'error' && <DetailError code={state.code} message={state.message} />}
-      {state.kind === 'ready' && <DetailBody detail={state.detail} />}
+      {state.kind === 'ready' && <DetailBody detail={state.detail} showVoiceStates={showVoiceStates} />}
     </div>
   )
 }
@@ -122,8 +124,9 @@ function DetailSkeleton() {
   )
 }
 
-function DetailBody({ detail }: { detail: ReadyDetail }) {
-  const { totals, states, daily } = detail
+function DetailBody({ detail, showVoiceStates }: { detail: ReadyDetail; showVoiceStates: boolean }) {
+  const { totals, daily } = detail
+  const states = showVoiceStates ? detail.states : null
   return (
     <>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
@@ -135,7 +138,7 @@ function DetailBody({ detail }: { detail: ReadyDetail }) {
         <MiniStat label="메시지" value={`${count(totals.messages)}개`} />
       </div>
 
-      <VoiceStatesCard voiceSeconds={totals.voiceSeconds} states={states} />
+      {showVoiceStates && <VoiceStatesCard voiceSeconds={totals.voiceSeconds} states={states} />}
       <DailyBarChart daily={daily} />
       <DailyList daily={daily} stateColumns={states ? presentStateItems(states) : []} />
     </>

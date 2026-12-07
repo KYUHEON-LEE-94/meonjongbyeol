@@ -269,6 +269,8 @@ SITE_URL=                           # OG 절대 URL 기준(metadataBase). 미설
   daily 는 배열이 표준이고 날짜 키 객체도 배열로 바꿔 받는다. 없음/null/형식 오류면 그 필드만 null
   (`parseDiscordMemberDetail` — 필수 필드는 기존처럼 전체 거부). 전부 null 이면 응답 `states: null` → UI 안내. UI 는 값이 있는 상태만 표시한다.
   "실제 활동 추정" = 음성 시간 − 헤드셋 끔 − AFK (둘 중 하나라도 있을 때만 표시).
+  **★ 음성 상태는 관리자 전용.** `buildDiscordMemberDetailResponse(..., { includeVoiceStates })` — 관리자 라우트만 true, 공개 라우트는 false 라
+  응답에서 `states`(합계·daily)가 서버에서 제거된다. `DiscordMemberDetail`의 `showVoiceStates`도 관리자 화면만 넘긴다(UI 숨김만으로 막지 않는다).
 
 ### 웹 푸시(Web Push / VAPID) + PWA
 

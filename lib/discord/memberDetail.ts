@@ -18,10 +18,13 @@ function toStatesDto(states: DiscordVoiceStates): DiscordVoiceStatesDto | null {
 /**
  * discord_id(서버 전용)로 상세를 조회해 클라이언트 응답 형태로 변환한다.
  * 응답에는 discord_id / user_id 를 싣지 않는다. 기간 내 빠진 날짜는 0 으로 채운다.
+ * ★ 음성 상태(마이크 끔·방장 뮤트 등)는 관리자 전용 — `includeVoiceStates: true` 는 관리자 라우트만 넘긴다.
+ *   공개 라우트는 false 라 states 가 응답에 실리지 않는다(UI 숨김이 아니라 서버에서 제거).
  */
 export async function buildDiscordMemberDetailResponse(
   discordId: string,
   period: DiscordActivityPeriod,
+  { includeVoiceStates }: { includeVoiceStates: boolean },
 ): Promise<DiscordMemberDetailResponse> {
   const result = await fetchDiscordMemberDetail(discordId, period)
   if (result.status !== 'ready') return { status: result.status, period: result.period }
@@ -41,7 +44,7 @@ export async function buildDiscordMemberDetailResponse(
       messages: day.messages,
       attended: day.attended,
       qualified: day.qualified,
-      states: toStatesDto(day),
+      states: includeVoiceStates ? toStatesDto(day) : null,
     }
   })
 
@@ -57,7 +60,7 @@ export async function buildDiscordMemberDetailResponse(
       messages: detail.messages,
     },
     daily,
-    states: toStatesDto(hasAnyVoiceState(detail) ? detail : sumDailyStates(detail.daily)),
+    states: includeVoiceStates ? toStatesDto(hasAnyVoiceState(detail) ? detail : sumDailyStates(detail.daily)) : null,
   }
 }
 
