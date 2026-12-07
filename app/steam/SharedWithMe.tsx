@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { STEAM_LINK_CHANGED_EVENT } from '@/lib/client/steamLinkEvents'
 import Image from 'next/image'
 import Link from 'next/link'
+import { steamRecruitHref } from '@/lib/customGames/createLink'
 import SteamThumb from '@/app/steam/SteamThumb'
 import { resolveAvatarUrl } from '@/lib/members/avatar'
 import SectionHeader from '@/app/components/ui/SectionHeader'
@@ -265,11 +266,11 @@ function Body({
                 ) : (
                   <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {detail.map((g) => (
-                      <li key={g.appid} className="flex items-center gap-3">
+                      <li key={g.appid} className="flex flex-wrap items-center gap-3">
                         <div className="relative h-[32px] w-[84px] shrink-0 overflow-hidden rounded-md border border-line bg-surface-2">
                           <SteamThumb appid={g.appid} name={g.name} />
                         </div>
-                        <div className="min-w-0 flex-1">
+                        <div className="min-w-24 flex-1">
                           <div className="flex items-center gap-1.5">
                             <p className="truncate text-xs font-bold text-fg">{g.name}</p>
                             {g.is_multiplayer === null && (
@@ -283,6 +284,13 @@ function Body({
                             {formatHours(g.their_playtime_forever)}
                           </p>
                         </div>
+                        <Link
+                          href={steamRecruitHref(g.appid, g.name)}
+                          aria-label={`${g.name} 내전 모집하기`}
+                          className="inline-flex min-h-11 shrink-0 items-center rounded-lg px-2 text-xs font-bold text-brand-ink hover:bg-surface-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                        >
+                          모집하기
+                        </Link>
                       </li>
                     ))}
                   </ul>
