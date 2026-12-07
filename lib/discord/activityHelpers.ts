@@ -12,6 +12,10 @@ export type ParsedDiscordActivityMember = {
   voiceSeconds: number
   voiceMessages: number
   messages: number
+  /** 지금 서버에 있는지(봇 필드 `in_guild`). 봇이 안 주면 null = 판단 불가. */
+  inGuild: boolean | null
+  /** 가진 역할 수(봇 필드 `role_ids` 길이, @everyone 제외). 역할 ID 원문은 보관하지 않는다. 안 주면 null. */
+  roleCount: number | null
 }
 
 export type ParsedDiscordActivitySummary = {
@@ -116,6 +120,8 @@ function parseMember(value: unknown): ParsedDiscordActivityMember | null {
     voiceSeconds: value.voice_seconds,
     voiceMessages: value.voice_messages,
     messages: value.messages,
+    inGuild: typeof value.in_guild === 'boolean' ? value.in_guild : null,
+    roleCount: Array.isArray(value.role_ids) ? value.role_ids.filter((id) => typeof id === 'string' && id.length > 0).length : null,
   }
 }
 

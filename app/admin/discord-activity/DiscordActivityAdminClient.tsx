@@ -25,6 +25,8 @@ type Row = {
   attendanceDays: number
   voiceMessages: number
   messages: number
+  inGuild: boolean | null
+  hasRole: boolean | null
 }
 type ApiResult = {
   status: 'ready' | 'unconfigured' | 'unavailable'
@@ -95,15 +97,23 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
 
   useEffect(() => { load() }, [load])
 
+  const [showInactive, setShowInactive] = useState(false)
+
+  const measured = useMemo(
+    () => (data ? data.rows.filter((r) => r.voiceSeconds > 0 || r.attendanceDays > 0 || r.messages > 0 || (r.voiceMessages ?? 0) > 0) : []),
+    [data],
+  )
+  // 서버를 나갔거나 역할이 하나도 없는 유저. 봇이 정보를 안 주면(null) 숨기지 않는다.
+  const hiddenCount = useMemo(() => measured.filter(isInactiveMember).length, [measured])
+
   const rows = useMemo(() => {
-    if (!data) return []
-    const measured = data.rows.filter((r) => r.voiceSeconds > 0 || r.attendanceDays > 0 || r.messages > 0 || (r.voiceMessages ?? 0) > 0)
-    return [...measured].sort((a, b) => {
+    const visible = showInactive ? measured : measured.filter((r) => !isInactiveMember(r))
+    return [...visible].sort((a, b) => {
       const diff = metricValue(b, sortKey) - metricValue(a, sortKey)
       const directed = sortDir === 'desc' ? diff : -diff
       return directed || a.displayName.localeCompare(b.displayName, 'ko')
     })
-  }, [data, sortKey, sortDir])
+  }, [measured, showInactive, sortKey, sortDir])
 
   const totals = useMemo(() => rows.reduce(
     (acc, r) => ({ voice: acc.voice + r.voiceSeconds, voiceMessages: acc.voiceMessages + (r.voiceMessages ?? 0), messages: acc.messages + r.messages, active: acc.active + 1 }),
@@ -127,6 +137,17 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
           error={resolved.ok ? null : resolved.error}
         />
         {resolved.ok && <p className="text-xs font-bold tabular-nums text-brand-ink">{resolved.label}</p>}
+        {hiddenCount > 0 && (
+          <label className="flex w-fit cursor-pointer items-center gap-2 text-xs font-bold text-muted">
+            <input
+              type="checkbox"
+              checked={showInactive}
+              onChange={(e) => setShowInactive(e.target.checked)}
+              className="h-4 w-4 accent-brand focus-visible:ring-2 focus-visible:ring-brand/40"
+            />
+            서버를 나갔거나 역할이 없는 유저도 보기 ({hiddenCount}명)
+          </label>
+        )}
       </div>
 
       {/* 요약 */}
@@ -235,4 +256,9 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
       )}
     </div>
   )
+}
+
+/** 서버를 나갔거나(in_guild=false) 역할이 하나도 없는 유저. 정보가 없으면(null) false. */
+function isInactiveMember(row: Row): boolean {
+  return row.inGuild === false || row.hasRole === false
 }

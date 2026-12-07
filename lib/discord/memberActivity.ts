@@ -18,6 +18,10 @@ export type DiscordMemberActivityRow = {
   /** 음성 채널 텍스트 채팅 수(봇 API voice_messages) */
   voiceMessages: number
   messages: number
+  /** 지금 서버에 있는지. 봇이 안 주면 null(판단 불가 → 숨기지 않는다). */
+  inGuild: boolean | null
+  /** 역할이 1개 이상인지(@everyone 제외). 봇이 안 주면 null. */
+  hasRole: boolean | null
 }
 
 export type DiscordMemberActivityResult = {
@@ -73,6 +77,8 @@ export async function fetchDiscordMemberActivity(
         attendanceDays: entry.attendanceDays,
         voiceMessages: entry.voiceMessages,
         messages: entry.messages,
+        inGuild: entry.inGuild,
+        hasRole: entry.roleCount === null ? null : entry.roleCount > 0,
       })
     }
   } else {
@@ -92,6 +98,8 @@ export async function fetchDiscordMemberActivity(
         attendanceDays: entry.attendanceDays,
         voiceMessages: entry.voiceMessages,
         messages: entry.messages,
+        inGuild: entry.inGuild,
+        hasRole: entry.roleCount === null ? null : entry.roleCount > 0,
       })
     }
   }

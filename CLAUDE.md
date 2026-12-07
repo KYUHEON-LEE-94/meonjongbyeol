@@ -242,6 +242,8 @@ SITE_URL=                           # OG 절대 URL 기준(metadataBase). 미설
 - `/`(대시보드) → `fetchWeeklyDiscordTop5()`(`lib/discord/weeklyTop5.ts`) → `DashboardDiscordTop5`(최근 7일 음성 TOP5, '모집 중 내전' 옆). ISR(revalidate 60)이지만 공개 집계라 세션 접근 없음.
 - `/admin/discord-activity` → `DiscordActivityAdminClient`(일/주/월/기간지정 → `GET /api/admin/discord-activity?from&to`, requireAdmin, force-dynamic).
   일·주·월·기간은 전부 프런트에서 from/to(YYYY-MM-DD)로 환산해 보내고, 기준일은 서버(KST)에서 시드한다.
+  **서버 소속·역할 필터:** 봇 summary 의 `in_guild`·`role_ids`(@everyone 제외)를 `parseMember`가 `inGuild`·`roleCount`로 받는다(역할 ID 원문은 보관·전송 안 함).
+  관리자 목록은 `in_guild=false` 또는 역할 0개 유저를 기본 숨김 + "나갔거나 역할 없는 유저도 보기" 체크박스. 봇이 필드를 안 주면(null) 숨기지 않는다.
 
 **기간 선택 (`app/components/discord/DiscordPeriodPicker.tsx`, 제어 컴포넌트):** 최근 7일 / 최근 30일 / 이번 달(KST 1일~오늘) /
 지난달(전월 1일~말일) / 월 선택(최근 12개월, 진행 중인 달은 오늘까지) / 기간 지정(from≤to, 오늘 이후 금지, 최대 366일 = `parseActivityPeriod` 규칙).
