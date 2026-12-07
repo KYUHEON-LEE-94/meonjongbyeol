@@ -1,10 +1,17 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Image from 'next/image'
-import { formatDiscordVoiceDuration } from '@/lib/discord/activityHelpers'
+import {
+  createActivityPeriodSelection,
+  formatDiscordVoiceDuration,
+  resolveActivityPeriodSelection,
+  type ActivityPeriodSelection,
+} from '@/lib/discord/activityHelpers'
 import EmptyState from '@/app/components/ui/EmptyState'
-import { ALERT, BADGE, CARD, PILL, PILL_ACTIVE, TABLE, TD, TH, TR } from '@/lib/ui/styles'
+import DiscordMemberDetail from '@/app/components/discord/DiscordMemberDetail'
+import DiscordPeriodPicker from '@/app/components/discord/DiscordPeriodPicker'
+import { ALERT, BADGE, CARD, TABLE, TD, TH, TR } from '@/lib/ui/styles'
 import AdminPageHeader from '../_components/AdminPageHeader'
 import AdminStat from '../_components/AdminStat'
 
@@ -25,11 +32,8 @@ type ApiResult = {
   rows: Row[]
 }
 
-type Mode = 'day' | 'week' | 'month' | 'range'
 type SortKey = 'voice' | 'days' | 'voiceMessages' | 'messages' | 'joins'
 type SortDir = 'asc' | 'desc'
-
-const MODE_LABELS: Record<Mode, string> = { day: '일별', week: '주별', month: '월별', range: '기간 지정' }
 
 // 표 컬럼 = 정렬 키. 헤더를 클릭하면 그 컬럼 기준으로 정렬한다.
 const METRIC_COLUMNS: { key: SortKey; label: string; render: (row: Row) => string }[] = [
@@ -44,22 +48,11 @@ function metricValue(row: Row, key: SortKey): number {
   return key === 'voice' ? row.voiceSeconds : key === 'days' ? row.attendanceDays : key === 'voiceMessages' ? (row.voiceMessages ?? 0) : key === 'messages' ? row.messages : row.voiceJoins
 }
 
-/** 날짜 문자열 산술은 UTC 자정 기준으로 처리해 브라우저 타임존 영향을 없앤다(KST는 DST 없음). */
-function addDays(date: string, delta: number): string {
-  return new Date(Date.parse(`${date}T00:00:00Z`) + delta * 86_400_000).toISOString().slice(0, 10)
-}
-function monthLastDay(ym: string): string {
-  const [y, m] = ym.split('-').map(Number)
-  return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
-}
-
 export default function DiscordActivityAdminClient({ today }: { today: string }) {
-  const [mode, setMode] = useState<Mode>('week')
-  const [dayDate, setDayDate] = useState(today)
-  const [weekEnd, setWeekEnd] = useState(today)
-  const [month, setMonth] = useState(today.slice(0, 7))
-  const [rangeFrom, setRangeFrom] = useState(addDays(today, -6))
-  const [rangeTo, setRangeTo] = useState(today)
+  const [selection, setSelection] = useState<ActivityPeriodSelection>(() => createActivityPeriodSelection('recent7', today))
+  const resolved = useMemo(() => resolveActivityPeriodSelection(selection, today), [selection, today])
+  const [openKey, setOpenKey] = useState<string | null>(null)
+  const seqRef = useRef(0)
   const [sortKey, setSortKey] = useState<SortKey>('voice')
   const [sortDir, setSortDir] = useState<SortDir>('desc')
 
@@ -72,27 +65,19 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
-  const period = useMemo(() => {
-    if (mode === 'day') return { from: dayDate, to: dayDate }
-    if (mode === 'week') return { from: addDays(weekEnd, -6), to: weekEnd }
-    if (mode === 'month') {
-      const to = monthLastDay(month)
-      return { from: `${month}-01`, to: to > today ? today : to }
-    }
-    return { from: rangeFrom, to: rangeTo }
-  }, [mode, dayDate, weekEnd, month, rangeFrom, rangeTo, today])
+  const periodFrom = resolved.ok ? resolved.period.from : null
+  const periodTo = resolved.ok ? resolved.period.to : null
 
   const load = useCallback(async () => {
-    if (period.from > period.to) {
-      setError('시작일이 종료일보다 늦습니다.')
-      setLoading(false)
-      return
-    }
+    if (!periodFrom || !periodTo) return
+    const seq = ++seqRef.current
     setLoading(true)
     setError(null)
+    setOpenKey(null)
     try {
-      const res = await fetch(`/api/admin/discord-activity?from=${period.from}&to=${period.to}`, { cache: 'no-store' })
+      const res = await fetch(`/api/admin/discord-activity?from=${periodFrom}&to=${periodTo}`, { cache: 'no-store' })
       const body = (await res.json().catch(() => null)) as ApiResult | { error?: string } | null
+      if (seq !== seqRef.current) return
       if (!res.ok || !body || !('status' in body)) {
         setError((body && 'error' in body && body.error) || '불러오지 못했습니다.')
         setData(null)
@@ -100,12 +85,13 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
       }
       setData(body)
     } catch (e) {
+      if (seq !== seqRef.current) return
       setError(e instanceof Error ? e.message : '오류가 발생했습니다.')
       setData(null)
     } finally {
-      setLoading(false)
+      if (seq === seqRef.current) setLoading(false)
     }
-  }, [period])
+  }, [periodFrom, periodTo])
 
   useEffect(() => { load() }, [load])
 
@@ -132,45 +118,15 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
         description="음성 채널 체류 시간·활동일·메시지를 기간별로 집계합니다. (KST 기준)"
       />
 
-      {/* 기간 모드 + 입력 */}
-      <div className={`${CARD} mb-6 space-y-4 p-5`}>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="집계 기간 단위">
-          {(Object.keys(MODE_LABELS) as Mode[]).map((key) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={mode === key}
-              onClick={() => setMode(key)}
-              className={`${mode === key ? PILL_ACTIVE : PILL} min-h-9 px-4 text-sm`}
-            >
-              {MODE_LABELS[key]}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3">
-          {mode === 'day' && (
-            <DateField label="날짜" value={dayDate} max={today} onChange={setDayDate} />
-          )}
-          {mode === 'week' && (
-            <>
-              <DateField label="기준일" value={weekEnd} max={today} onChange={setWeekEnd} />
-              <span className="text-xs tabular-nums text-muted">→ 최근 7일 ({period.from} ~ {period.to})</span>
-            </>
-          )}
-          {mode === 'month' && (
-            <label className="flex items-center gap-2 text-xs font-bold text-muted">
-              월
-              <input type="month" value={month} max={today.slice(0, 7)} onChange={(e) => setMonth(e.target.value)} className={DATE_INPUT} />
-            </label>
-          )}
-          {mode === 'range' && (
-            <>
-              <DateField label="시작" value={rangeFrom} max={today} onChange={setRangeFrom} />
-              <DateField label="종료" value={rangeTo} max={today} onChange={setRangeTo} />
-            </>
-          )}
-        </div>
+      {/* 기간 선택 */}
+      <div className={`${CARD} mb-6 space-y-3 p-5`}>
+        <DiscordPeriodPicker
+          today={today}
+          value={selection}
+          onChange={setSelection}
+          error={resolved.ok ? null : resolved.error}
+        />
+        {resolved.ok && <p className="text-xs font-bold tabular-nums text-brand-ink">{resolved.label}</p>}
       </div>
 
       {/* 요약 */}
@@ -216,17 +172,30 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row, index) => (
-                  <tr key={row.memberId ?? row.displayName + index} className={TR}>
+                {rows.map((row, index) => {
+                  const rowKey = row.memberId ?? `unlinked-${index}`
+                  const expanded = openKey === rowKey
+                  const panelId = `admin-discord-detail-${index}`
+                  const toggle = () => setOpenKey(expanded ? null : rowKey)
+                  return (
+                  <Fragment key={row.memberId ?? row.displayName + index}>
+                  <tr className={`${TR} cursor-pointer ${expanded ? 'bg-surface-2' : ''}`} onClick={toggle}>
                     <td className={`${TD} text-center text-xs font-bold tabular-nums text-subtle`}>{index + 1}</td>
                     <td className={TD}>
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        aria-controls={panelId}
+                        onClick={(event) => { event.stopPropagation(); toggle() }}
+                        className="flex w-full min-w-0 items-center gap-2.5 rounded-lg text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40"
+                      >
                         <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full bg-surface-2">
                           {row.avatarUrl ? <Image src={row.avatarUrl} alt="" fill sizes="32px" className="object-cover" /> : <span className="flex h-full w-full items-center justify-center text-[11px] font-black text-muted">{row.displayName.slice(0, 1)}</span>}
                         </div>
                         <span className="min-w-0 truncate text-sm font-bold text-fg">{row.displayName}</span>
                         {!row.linked && <span className={`${BADGE.neutral} shrink-0`}>미연결</span>}
-                      </div>
+                        <span aria-hidden="true" className={`ml-auto shrink-0 text-[10px] text-subtle transition-transform ${expanded ? 'rotate-180' : ''}`}>▼</span>
+                      </button>
                     </td>
                     {METRIC_COLUMNS.map((col) => (
                       <td key={col.key} className={`${TD} text-right tabular-nums ${sortKey === col.key ? 'text-sm font-black text-brand-ink' : 'text-xs font-bold text-muted'}`}>
@@ -234,7 +203,27 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
                       </td>
                     ))}
                   </tr>
-                ))}
+                  {expanded && (
+                    <tr>
+                      <td colSpan={2 + METRIC_COLUMNS.length} className="p-0">
+                        {row.memberId && data ? (
+                          <DiscordMemberDetail
+                            id={panelId}
+                            endpoint={`/api/admin/discord-activity/member?memberId=${row.memberId}`}
+                            from={data.period.from}
+                            to={data.period.to}
+                          />
+                        ) : (
+                          <p id={panelId} className="border-t border-line bg-surface-2/40 px-5 py-4 text-sm text-muted">
+                            사이트에 연결된 멤버만 상세를 볼 수 있어요.
+                          </p>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                  </Fragment>
+                  )
+                })}
               </tbody>
             </table>
           </div>
@@ -245,16 +234,5 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
         <p className="mt-3 text-right text-[11px] tabular-nums text-subtle">집계 기간 {data.period.from} ~ {data.period.to}</p>
       )}
     </div>
-  )
-}
-
-const DATE_INPUT = 'min-h-10 rounded-2xl bg-surface-2 px-3 text-sm font-bold text-fg outline-none transition-colors focus-visible:ring-2 focus-visible:ring-brand/40'
-
-function DateField({ label, value, max, onChange }: { label: string; value: string; max?: string; onChange: (v: string) => void }) {
-  return (
-    <label className="flex items-center gap-2 text-xs font-bold text-muted">
-      {label}
-      <input type="date" value={value} max={max} onChange={(e) => onChange(e.target.value)} className={DATE_INPUT} />
-    </label>
   )
 }

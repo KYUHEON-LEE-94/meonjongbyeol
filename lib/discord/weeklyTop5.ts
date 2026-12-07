@@ -1,6 +1,6 @@
 import 'server-only'
 
-import type { DiscordTop5Entry } from '@/app/components/home/DashboardDiscordTop5'
+import type { DiscordTop5Entry } from '@/types/discordActivity'
 import { fetchDiscordMemberActivity } from './memberActivity'
 import { formatDiscordVoiceDuration, getKstDateRange } from './activityHelpers'
 

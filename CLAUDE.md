@@ -32,7 +32,7 @@ npx tsc --noEmit  # TypeScript 타입 검사
 ```
 app/
   page.tsx                      # 홈 대시보드 (모집 중 내전·디스코드 TOP5·스팀 접속 중·캘린더·새 소식). ISR 60s, ⚠ 세션 접근 금지
-  discord/page.tsx              # 디스코드 활동 (최근 30일, approved 매칭). ISR 300s, ⚠ 세션 접근 금지
+  discord/page.tsx              # 디스코드 활동 (초기값 최근 30일, approved 매칭). ISR 300s, ⚠ 세션 접근 금지. 기간 변경·멤버 상세는 클라 fetch
   lol/page.tsx                  # 롤 솔로랭크 랭킹 (members 캐시 + 장착 칭호) + 내전 전적 섹션. ISR 60s, ⚠ 세션 접근 금지
   layout.tsx                    # 루트 레이아웃 (<AppShell>로 children 감쌈, Poppins → --font-display)
   manifest.ts                   # PWA manifest (Next 규약 → /manifest.webmanifest)
@@ -58,7 +58,9 @@ app/
     ui/EmptyState.tsx           # 빈 상태 카드
     lol/LolCustomGameStats.tsx  # /lol '내전 전적' 리스트. **순수 컴포넌트**('use client'·훅·세션 금지 — ISR)
     home/HomeNews.tsx           # 새 소식 탭(롤 패치 노트 · 스팀 할인)
-    home/DashboardDiscordTop5.tsx  # 최근 7일 음성 TOP5 (순수 컴포넌트)
+    home/DashboardDiscordTop5.tsx  # 'use client' 음성 TOP5 Island. 초기값=ISR props(최근 7일), 토글(이번 달·지난달) 때만 /api/discord/activity
+    discord/DiscordPeriodPicker.tsx  # 'use client' Discord 활동 기간 피커(최근 7/30일·이번 달·지난달·월 선택·기간 지정). 공개·관리자 공용
+    discord/DiscordMemberDetail.tsx  # 'use client' Discord 활동 멤버 상세 펼침 패널(요약·음성 상태·일별 막대·일별 표). 공개·관리자 공용
     home/HomeRecruitingGames.tsx   # 'use client' 홈 '모집 중 내전' Island. 초기값=ISR props, Realtime 이벤트 때만 재조회
   admin/                        # 관리자 전용 (인증 필요)
     layout.tsx                  # 관리자 사이드바 레이아웃
@@ -102,6 +104,8 @@ app/
       shared-with-me/[memberId]/route.ts  # 상대 1명과 겹치는 전체 게임 (지연 로딩)
     steam-catalog/              # ⚠ **외부 호출 전용 경계.** `app/api/steam/` 와 의도적으로 분리한 경로다.
       search/route.ts           #   스팀 스토어 전체 카탈로그 검색 (비공식 storesearch, 서버 인메모리 캐시)
+    discord/activity/route.ts   # 공개 Discord 기간 집계 (force-dynamic, 로그인+approved, discord_id 미포함)
+    discord/members/[memberId]/activity/route.ts  # 공개 Discord 멤버 상세 (force-dynamic, 로그인+approved, 대상 approved만)
     steam-presence/route.ts     # ⚠ **외부 호출 전용 경계.** GetPlayerSummaries 로 "지금 접속 중" 조회
                                 #   force-dynamic + 로그인·approved 게이트 + 인메모리 TTL 캐시. DB 저장 없음
     members/[id]/
@@ -116,6 +120,7 @@ app/
                                 # ★ 외부 크론(cron-job.org)이 30분~1시간마다 호출한다(호출당 2명씩, stale 1시간+만 갱신).
                                 # (GitHub Actions 예약은 신뢰성이 낮아 이전 — README '자동화' 참조)
       sync-steam/route.ts       # 스팀 캐시 동기화 (GET=크론, POST=관리자)
+      discord-activity/member/route.ts  # 관리자 Discord 멤버 상세 (?memberId — 연결 멤버만, 미연결 유저 미지원)
       members/                  # 멤버 CRUD API (route=목록, create/update/[id])
         [id]/approve/route.ts   # 승인 + 즉시 동기화
         [id]/reject/route.ts    # 거절 + 사유
@@ -230,6 +235,29 @@ SITE_URL=                           # OG 절대 URL 기준(metadataBase). 미설
 - `/`(대시보드) → `fetchWeeklyDiscordTop5()`(`lib/discord/weeklyTop5.ts`) → `DashboardDiscordTop5`(최근 7일 음성 TOP5, '모집 중 내전' 옆). ISR(revalidate 60)이지만 공개 집계라 세션 접근 없음.
 - `/admin/discord-activity` → `DiscordActivityAdminClient`(일/주/월/기간지정 → `GET /api/admin/discord-activity?from&to`, requireAdmin, force-dynamic).
   일·주·월·기간은 전부 프런트에서 from/to(YYYY-MM-DD)로 환산해 보내고, 기준일은 서버(KST)에서 시드한다.
+
+**기간 선택 (`app/components/discord/DiscordPeriodPicker.tsx`, 제어 컴포넌트):** 최근 7일 / 최근 30일 / 이번 달(KST 1일~오늘) /
+지난달(전월 1일~말일) / 월 선택(최근 12개월, 진행 중인 달은 오늘까지) / 기간 지정(from≤to, 오늘 이후 금지, 최대 366일 = `parseActivityPeriod` 규칙).
+환산은 `activityHelpers.ts`의 순수 함수 `resolveActivityPeriodSelection(selection, today)`(+ `getKstMonthRange`·`getKstRecentMonths`·`getRecentDaysRange`·
+`countActivityDays`) 한 곳 — **`today`는 서버가 준 KST 날짜**(공개=ISR overview.to, 관리자=page 시드, 홈 토글=`getKstTodayDate()`)이고 클라 로컬 타임존 `new Date()` 변환 금지.
+라벨은 "2026년 12월 (12/01–12/07)" 형식. 관리자 화면의 기존 일/주/월/기간 모드는 이 피커로 교체됐다(하루 단위는 기간 지정 from=to).
+
+**공개 기간 집계 API `GET /api/discord/activity?from&to`:** force-dynamic, 로그인 + 승인 멤버만(401/403, `lib/discord/viewerGate.ts`),
+`parseActivityPeriod` 실패 400, `loadPublicDiscordOverview()`(`lib/discord/publicOverview.ts` — `/discord` ISR 초기값과 공용, includeUnlinked:false) 재사용,
+응답 = `DiscordActivityOverview`(discord_id/user_id 없음), `Cache-Control: private, no-store`.
+`/discord`·`/`(홈)는 ISR 그대로 초기값(최근 30일 / 최근 7일)만 서버 렌더하고, 기간을 바꿀 때만 클라이언트가 이 API 를 부른다.
+미로그인이면 피커는 보이되 변경 시 로그인 안내. `/discord` 활동일 분모는 표시 중인 기간 일수. 홈 TOP5 는 'use client' Island(최근 7일/이번 달/지난달 토글).
+
+**멤버 상세(펼침 패널):** 목록 줄을 누르면 `app/components/discord/DiscordMemberDetail.tsx`(props `{ endpoint, from, to }`)가
+펼칠 때만 조회한다(한 번에 하나, 성공 응답은 모듈 캐시). 요약·음성 상태 카드·일별 막대그래프(CSS)·일별 표(최신순).
+- 공개 `GET /api/discord/members/[memberId]/activity?from&to`(기본 최근 30일): force-dynamic, 로그인 + 승인 멤버만, 대상도 `status='approved'` + `discord_id` 있는 멤버만(아니면 404).
+- 관리자 `GET /api/admin/discord-activity/member?memberId&from&to`: requireAdmin, 승인 여부 무관(discord_id 있으면). **미연결 Discord 유저는 상세 미지원** —
+  원본 Discord ID 를 클라이언트로 보내지 않기 위해서다(행 클릭 시 안내 문구만).
+- 두 라우트 모두 path/query 는 `members.id`(UUID)만 받고 `discord_id`는 서버에서만 쓴다. 응답(`DiscordMemberDetailResponse`)에 discord_id/user_id 원문 금지.
+  공용 변환은 `lib/discord/memberDetail.ts`(빠진 날짜 0 채움). 외부 호출은 `fetchDiscordMemberDetail()`(activity.ts — summary 와 같은 5초·5분 cache·degrade, snowflake 검증).
+- **선택 필드(봇 추가 예정):** `muted_seconds`·`deafened_seconds`·`afk_seconds`·`streaming_seconds`(합계·daily 양쪽). 없음/null/형식 오류면 그 필드만 null
+  (`parseDiscordMemberDetail` — 필수 필드는 기존처럼 전체 거부). 넷 다 null 이면 응답 `states: null` → UI 는 "봇 업데이트 후 표시" 안내.
+  "실제 활동 추정" = 음성 시간 − 헤드셋 끔 − AFK.
 
 ### 웹 푸시(Web Push / VAPID) + PWA
 
@@ -1038,3 +1066,4 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
 | 2026-12-02 | 관리자·상점 후속 정리 | `api/admin/members/update`·`admin/members/control` 수정 폼, `api/me/cosmetics/{purchase,equip}`, 추방 라우트 | 스팀만 가입 멤버를 관리자가 수정(라이엇 선택 입력), 효과 없는 프로필 테마 구매·장착 400 차단, 20261201 DROP 적용 완료로 `LEGACY_CHILD_TABLES` 제거 |
 | 2026-12-05 | lol_puuid 유니크 | `scripts/sql/20260914_riot_accounts_lol_puuid_uidx.sql`, `lib/members/{primaryAccount,riotAccountOps}.ts`, `lib/sync/doSyncMember.ts`, `lib/db/pgErrors.ts` | 같은 롤 계정(이름 변경 포함) 중복 등록 차단 |
 | 2026-12-05 | 롤 협곡 내전 결과·전적 | `lol-result` API, `lolResults.ts`·`lolStats.ts`, `LolResultPanel`·`LolTeamReadonly`, `/lol` 내전 전적, `20261205_custom_game_lol_results.sql` | 종료된 협곡 내전 승리 팀 기록(스냅샷) + 승인 멤버 내전 전적 공개 집계. 포인트 무관 |
+| 2026-12-07 | 디스코드 활동 상세·기간 선택 | `DiscordMemberDetail`·`DiscordPeriodPicker`, `/api/discord/{activity,members/[memberId]/activity}`, `/api/admin/discord-activity/member`, `lib/discord/{activity,activityHelpers,memberDetail,publicOverview,viewerGate}.ts`, `/discord`·관리자·홈 TOP5 | 멤버 줄 클릭 시 날짜별 기록·음성 상태(봇 선택 필드), 달력 월·지난달·기간 지정. ISR 유지, discord_id 비노출 |
