@@ -51,6 +51,9 @@ app/
     PwaServiceWorker.tsx        # /sw.js 등록 (Client, 세션 미접근·렌더 없음). 루트 레이아웃에 삽입
     share/KakaoShareButton.tsx  # 'use client' 카카오톡 공유(feed) → Web Share → 링크 복사 폴백. 내전 상세·생성 직후에 배치
     PushNotifyToggle.tsx        # 웹 푸시 구독 토글 + iOS 설치 안내 (Client). 내전 상세에 배치
+    chat/SiteChat.tsx           # 'use client' 사이트 전역 휘발성 채팅 FAB + 패널. NavFrame 안에서만 렌더(숨김 경로 자동 제외), approved 만 표시
+    chat/ChatPanel.tsx          # 'use client' 채팅 패널(표시 전용 — 본문 텍스트 노드만, 자동 링크 없음)
+    chat/useSiteChat.ts         # 'use client' private 채널 site-chat 생명주기·presence·메모리 버퍼(100)·안읽음·send
     Spinner.tsx                 # 로딩 스피너
     ui/HeroBanner.tsx           # 보라 그라데이션 히어로(kicker + h1 + 설명 + stats + action + 캐릭터). **순수 컴포넌트**('use client'·세션 금지 — ISR)
     ui/BrandSticker.tsx         # 먼종별 캐릭터 흰 스티커 카드(next/image). **순수 컴포넌트**('use client' 금지)
@@ -90,6 +93,7 @@ app/
     MemberRegisterForm.tsx      # 첫 등록 폼: 닉네임 + 롤/스팀 카드 선택(선택한 쪽 필수, 다른 쪽 '선택 입력'). 온보딩·/profile 공용
     MemberSelfForm.tsx          # 라이엇 ID 등록/수정 폼 + 계정 목록(최대 3, 추가/수정/삭제/대표지정). 스팀만 가입한 멤버는 라이엇 입력이 선택
   api/                          # API 라우트
+    chat/route.ts               # 사이트 채팅 GET 상태 / POST 발송(text 만 수용 → service role REST broadcast). 저장 없음, force-dynamic
     me/member/route.ts          # 내 멤버 조회(GET) / 자가 등록·수정(POST, 세션 소유권 기반). 라이엇 또는 `steam` 중 최소 1개
     me/riot-accounts/           # 내 라이엇 계정(최대 3) — 전부 세션 user_id로만 소유권 판정
       route.ts                  #   GET 목록 / POST 추가(빈 슬롯 최솟값, 23505→409)
@@ -148,6 +152,9 @@ lib/
     resolveSteamId.ts           # 입력 5형태(ID64·/profiles·/id·친구 코드·vanity) → SteamID64 정규화
     appDetails.ts               # store appdetails(비공식)로 멀티플레이 판정
     storeSearch.ts              # store storesearch(비공식)로 전체 카탈로그 검색. 키 불필요, 타임아웃·캐시 내장
+  chat/                         # 사이트 전역 휘발성 채팅 (아래 '사이트 채팅(휘발성)' 절)
+    constants.ts · types.ts · sanitize.ts · format.ts  # 순수(서버·클라 공용, 'server-only' 금지). CHAT_TOPIC='site-chat'
+    viewer.ts · rateLimit.ts · broadcast.ts  # ⚠ `import 'server-only'`. broadcast 는 service role 키로 Realtime REST 호출
   push/                         # 웹 푸시(VAPID)
     webPush.ts                  # ⚠ `import 'server-only'` — VAPID 개인키 경계. 발송 + 410/404 만료 판별
     sendGameReminders.ts        # 60분 창 내전 푸시 (독립 select + push_reminder_sent_at claim)
@@ -311,6 +318,31 @@ Safari 탭에는 `window.PushManager` 자체가 없다. `PushNotifyToggle` 이 `
   (서버 DELETE 가 세션의 `member_id` 조건이라 signOut 뒤에는 지울 수 없다). `serviceWorker.ready` 는
   등록 실패 시 영원히 pending 이므로 `getRegistration()` 만 쓴다. 실패·타임아웃이어도 로그아웃은 진행한다.
 
+### 사이트 채팅(휘발성) — Realtime private 채널 `site-chat`
+
+로그인 + approved 멤버끼리의 사이트 전역 1방 채팅. **메시지는 어디에도 저장하지 않는다**(DB·localStorage·sessionStorage 0) —
+새로고침하면 사라지고, 들어오기 전 대화는 볼 수 없다. 마이그레이션: `scripts/sql/20261207_site_chat_realtime_auth.sql`(realtime.messages 정책만).
+
+- **수신·접속자:** 브라우저가 `supabaseClient.channel('site-chat', { config: { private: true } })`로 구독. 인가는 RLS(위 RLS 절).
+  supabase-js 가 세션 access_token 을 realtime 에 자동 전달하므로 `setAuth` 수동 호출 없음.
+- **발송:** `POST /api/chat`만. body 에서 `text`만 읽고 이름·아바타·id·시각은 서버가 정한다 → 발신자명 위조 불가.
+  `lib/chat/broadcast.ts`가 `{SUPABASE_URL}/realtime/v1/api/broadcast`를 **fetch 로 직접** 호출(apikey + Bearer = service role, `private:true`, 5초 타임아웃, 202).
+  `supabaseAdmin.channel().httpSend()`는 Authorization 이 비어 나가고 채널 객체가 쌓이므로 쓰지 않는다. ⚠ `private:true`를 빼지 말 것(공개 topic 으로 샌다).
+- **권한 판정 `getChatViewer()`**(`lib/chat/viewer.ts`)는 `members.user_id = 세션 user id`만 매칭한다(discord_id 폴백 없음) —
+  RLS 수신 조건과 같아야 "보낼 수 있는데 못 받는" 불일치가 없다. user_id 미연결이면 `not_member`.
+- **API:** GET → 401 / 200 `{state:'ready'|'pending'|'rejected'|'not_member', me}`(me 는 ready 만, id 계열 없음).
+  POST → 415(JSON 아님) / 401 / 403(미승인) / 400(빈 값·300자 초과) / 429(+`Retry-After`, 1초 1건·60초 20건) / 502(broadcast 실패).
+  본문 정규화 `sanitizeChatText`: NFC, 개행·탭→공백, 제어문자·zero-width·bidi 제거, 공백 축약, 코드포인트 1~300.
+  레이트리밋은 인메모리라 **서버리스 인스턴스별 best-effort**다.
+- **클라이언트:** `SiteChat`은 AppShell `NavFrame`이 viewer props(`isLoggedIn`·`loading`)로 렌더 — useViewer 추가 호출 없음. `state==='ready'`일 때만 FAB.
+  ready 면 패널이 닫혀 있어도 구독(접속자 수·안읽음 배지). join 실패 시 realtime-js 무한 rejoin 을 막으려 CHANNEL_ERROR/TIMED_OUT/CLOSED 는 즉시
+  `removeChannel` 후 직접 백오프(5s→15s→60s, 이후 '채팅 준비 중' + 다시 시도). 권한 거부(SQL 미적용·미승인)는 재시도 없이 바로 '준비 중'.
+  고정 topic 이라 `useGamePresence`와 같은 모듈 `leaving` Map 으로 직전 removeChannel 완료를 기다린다(R1). "연결됨"을 단정 표시하지 않는다.
+- **표시 안전:** 본문은 텍스트 노드만(dangerouslySetInnerHTML·자동 링크 금지). 아바타는 `isDiscordAvatarUrl` 통과 시만 `MemberAvatar`, 이름 25자 절단.
+- **알려진 한계:** presence payload(`{name, avatar, t}`)는 클라 값이라 **접속자 목록은 위조 가능**(표시 전용, 메시지 발신자명은 서버 값).
+  승인 해제·거절 후에도 **수신은 access_token 갱신(최대 ~1시간)까지** 남을 수 있다(발송은 즉시 403). 내 메시지 판별은 이름 일치(동명이인 시 오표시 가능).
+- ⚠ 대시보드 Realtime "Allow public access"는 켜둔다 — 끄면 공개 채널 `custom-game:{id}`(Presence·teams-changed)가 끊긴다.
+
 ### 카카오톡 공유 — `NEXT_PUBLIC_KAKAO_JS_KEY`
 
 카카오톡 **단톡방 자동 게시 API 는 없다.** 대신 사용자가 버튼 한 번으로 공유 대상을 고르게 한다.
@@ -426,6 +458,11 @@ RLS가 없으면 누구나 anon 키로 테이블을 직접 읽고 쓸 수 있다
 - **service role**(`supabaseService`/`supabaseAdmin`)은 RLS를 우회하므로 서버 라우트·Server Action·Sync는 무영향.
 - **`admins`는 브라우저에서 직접 읽지 않는다.** 관리자 판정은 서버 라우트 `GET /api/admin/me`로만 한다
   (`app/components/nav/useViewer.ts`가 `res.ok && body.ok === true`로 판정). `admins`에 직접 쿼리하지 말 것.
+- **`realtime.messages`(Realtime 인가):** `20261207_site_chat_realtime_auth.sql` — topic `'site-chat'` 한정 정책 2개.
+  `site_chat_select_approved`(SELECT, broadcast·presence 수신) / `site_chat_insert_presence`(INSERT, **presence 만**) — 둘 다
+  `members.user_id = auth.uid() and status='approved'`. **broadcast INSERT 정책은 만들지 않는다**(클라 발송 차단 — 메시지는 서버만 보낸다).
+  `members_select_all`(authenticated select) 정책에 의존하므로 members 읽기를 좁히면 이 정책도 재설계한다.
+  `realtime.messages`에 authenticated 대상 넓은 permissive 정책을 추가하지 말 것(위 제한이 무력화된다).
 
 > **새 public 테이블 추가 시 규칙:** 반드시 `enable row level security`를 켜고,
 > 공개 페이지가 anon으로 읽어야 하면 `for select ... using(true)` 정책을 준다(쓰기 정책은 만들지 않는다).
@@ -1067,3 +1104,4 @@ EMERALD(5) > PLATINUM(6) > GOLD(7) > SILVER(8) > BRONZE(9) > IRON(10)
 | 2026-12-05 | lol_puuid 유니크 | `scripts/sql/20260914_riot_accounts_lol_puuid_uidx.sql`, `lib/members/{primaryAccount,riotAccountOps}.ts`, `lib/sync/doSyncMember.ts`, `lib/db/pgErrors.ts` | 같은 롤 계정(이름 변경 포함) 중복 등록 차단 |
 | 2026-12-05 | 롤 협곡 내전 결과·전적 | `lol-result` API, `lolResults.ts`·`lolStats.ts`, `LolResultPanel`·`LolTeamReadonly`, `/lol` 내전 전적, `20261205_custom_game_lol_results.sql` | 종료된 협곡 내전 승리 팀 기록(스냅샷) + 승인 멤버 내전 전적 공개 집계. 포인트 무관 |
 | 2026-12-07 | 디스코드 활동 상세·기간 선택 | `DiscordMemberDetail`·`DiscordPeriodPicker`, `/api/discord/{activity,members/[memberId]/activity}`, `/api/admin/discord-activity/member`, `lib/discord/{activity,activityHelpers,memberDetail,publicOverview,viewerGate}.ts`, `/discord`·관리자·홈 TOP5 | 멤버 줄 클릭 시 날짜별 기록·음성 상태(봇 선택 필드), 달력 월·지난달·기간 지정. ISR 유지, discord_id 비노출 |
+| 2026-12-07 | 사이트 채팅(휘발성) | `SiteChat`·`ChatPanel`·`useSiteChat`, `/api/chat`, `lib/chat/*`, `AppShell`, `20261207_site_chat_realtime_auth.sql` | 승인 멤버 전역 채팅. Realtime private 채널 + realtime.messages RLS 수신, 서버 REST broadcast 발송만. 저장 0 |

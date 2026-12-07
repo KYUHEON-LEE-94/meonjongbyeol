@@ -8,6 +8,7 @@ import DesktopTopbar from '@/app/components/nav/DesktopTopbar'
 import { isNavHidden } from '@/app/components/nav/navItems'
 import { useViewer } from '@/app/components/nav/useViewer'
 import { usePointBalance } from '@/app/components/nav/usePointBalance'
+import SiteChat from '@/app/components/chat/SiteChat'
 
 /** 숨김 경로(/admin·/login·/auth·/og)는 내비·lg:pl-64 없이 children 만 렌더한다. */
 export default function AppShell({ children }: { children: React.ReactNode }) {
@@ -32,6 +33,7 @@ function NavFrame({ children }: { children: React.ReactNode }) {
         {children}
       </div>
       <MobileTabBar />
+      <SiteChat isLoggedIn={viewer.isLoggedIn} viewerLoading={viewer.loading} />
     </>
   )
 }
