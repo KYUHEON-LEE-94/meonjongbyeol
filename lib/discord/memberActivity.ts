@@ -15,6 +15,8 @@ export type DiscordMemberActivityRow = {
   voiceSeconds: number
   voiceJoins: number
   attendanceDays: number
+  /** 음성 채널 텍스트 채팅 수(봇 API voice_messages) */
+  voiceMessages: number
   messages: number
 }
 
@@ -69,6 +71,7 @@ export async function fetchDiscordMemberActivity(
         voiceSeconds: entry.voiceSeconds,
         voiceJoins: entry.voiceJoins,
         attendanceDays: entry.attendanceDays,
+        voiceMessages: entry.voiceMessages,
         messages: entry.messages,
       })
     }
@@ -87,6 +90,7 @@ export async function fetchDiscordMemberActivity(
         voiceSeconds: entry.voiceSeconds,
         voiceJoins: entry.voiceJoins,
         attendanceDays: entry.attendanceDays,
+        voiceMessages: entry.voiceMessages,
         messages: entry.messages,
       })
     }

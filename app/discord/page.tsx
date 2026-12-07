@@ -34,6 +34,7 @@ async function loadOverview(): Promise<DiscordActivityOverview> {
           attendanceDays: row.attendanceDays,
           voiceSeconds: row.voiceSeconds,
           voiceJoins: row.voiceJoins,
+          voiceMessages: row.voiceMessages,
           messages: row.messages,
         })),
     }

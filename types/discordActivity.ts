@@ -8,6 +8,8 @@ export type DiscordActivityMember = {
   attendanceDays: number | null
   voiceSeconds: number | null
   voiceJoins: number | null
+  /** 음성 채널 텍스트 채팅 수 */
+  voiceMessages: number | null
   messages: number | null
 }
 

@@ -16,6 +16,7 @@ type Row = {
   voiceSeconds: number
   voiceJoins: number
   attendanceDays: number
+  voiceMessages: number
   messages: number
 }
 type ApiResult = {
@@ -25,7 +26,7 @@ type ApiResult = {
 }
 
 type Mode = 'day' | 'week' | 'month' | 'range'
-type SortKey = 'voice' | 'days' | 'messages' | 'joins'
+type SortKey = 'voice' | 'days' | 'voiceMessages' | 'messages' | 'joins'
 type SortDir = 'asc' | 'desc'
 
 const MODE_LABELS: Record<Mode, string> = { day: '일별', week: '주별', month: '월별', range: '기간 지정' }
@@ -34,12 +35,13 @@ const MODE_LABELS: Record<Mode, string> = { day: '일별', week: '주별', month
 const METRIC_COLUMNS: { key: SortKey; label: string; render: (row: Row) => string }[] = [
   { key: 'voice', label: '음성 시간', render: (row) => formatDiscordVoiceDuration(row.voiceSeconds) },
   { key: 'days', label: '활동일', render: (row) => `${row.attendanceDays}일` },
+  { key: 'voiceMessages', label: '음성채팅', render: (row) => (row.voiceMessages ?? 0).toLocaleString('ko-KR') },
   { key: 'messages', label: '메시지', render: (row) => row.messages.toLocaleString('ko-KR') },
   { key: 'joins', label: '음성 참여', render: (row) => `${row.voiceJoins}회` },
 ]
 
 function metricValue(row: Row, key: SortKey): number {
-  return key === 'voice' ? row.voiceSeconds : key === 'days' ? row.attendanceDays : key === 'messages' ? row.messages : row.voiceJoins
+  return key === 'voice' ? row.voiceSeconds : key === 'days' ? row.attendanceDays : key === 'voiceMessages' ? (row.voiceMessages ?? 0) : key === 'messages' ? row.messages : row.voiceJoins
 }
 
 /** 날짜 문자열 산술은 UTC 자정 기준으로 처리해 브라우저 타임존 영향을 없앤다(KST는 DST 없음). */
@@ -109,7 +111,7 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
 
   const rows = useMemo(() => {
     if (!data) return []
-    const measured = data.rows.filter((r) => r.voiceSeconds > 0 || r.attendanceDays > 0 || r.messages > 0)
+    const measured = data.rows.filter((r) => r.voiceSeconds > 0 || r.attendanceDays > 0 || r.messages > 0 || (r.voiceMessages ?? 0) > 0)
     return [...measured].sort((a, b) => {
       const diff = metricValue(b, sortKey) - metricValue(a, sortKey)
       const directed = sortDir === 'desc' ? diff : -diff
@@ -118,8 +120,8 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
   }, [data, sortKey, sortDir])
 
   const totals = useMemo(() => rows.reduce(
-    (acc, r) => ({ voice: acc.voice + r.voiceSeconds, messages: acc.messages + r.messages, active: acc.active + 1 }),
-    { voice: 0, messages: 0, active: 0 },
+    (acc, r) => ({ voice: acc.voice + r.voiceSeconds, voiceMessages: acc.voiceMessages + (r.voiceMessages ?? 0), messages: acc.messages + r.messages, active: acc.active + 1 }),
+    { voice: 0, voiceMessages: 0, messages: 0, active: 0 },
   ), [rows])
 
   return (
@@ -172,9 +174,10 @@ export default function DiscordActivityAdminClient({ today }: { today: string })
       </div>
 
       {/* 요약 */}
-      <div className="mb-6 grid grid-cols-3 gap-3">
+      <div className="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <AdminStat label="총 음성 시간" value={formatDiscordVoiceDuration(totals.voice)} compact />
         <AdminStat label="활동 멤버" value={`${totals.active}명`} compact />
+        <AdminStat label="총 음성채팅" value={`${totals.voiceMessages.toLocaleString('ko-KR')}개`} compact />
         <AdminStat label="총 메시지" value={`${totals.messages.toLocaleString('ko-KR')}개`} compact />
       </div>
 

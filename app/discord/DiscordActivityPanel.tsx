@@ -6,11 +6,12 @@ import EmptyState from '@/app/components/ui/EmptyState'
 import { formatDiscordVoiceDuration } from '@/lib/discord/activityHelpers'
 import type { DiscordActivityMember, DiscordActivityOverview } from '@/types/discordActivity'
 
-type SortKey = 'voice' | 'days' | 'messages'
+type SortKey = 'voice' | 'days' | 'voiceMessages' | 'messages'
 
 const SORT_LABELS: Record<SortKey, string> = {
   voice: '음성 시간',
   days: '활동일',
+  voiceMessages: '음성채팅',
   messages: '메시지',
 }
 
@@ -18,6 +19,7 @@ function metric(member: DiscordActivityMember, sortKey: SortKey): number {
   if (!member.hasActivityData) return -1
   if (sortKey === 'voice') return member.voiceSeconds ?? 0
   if (sortKey === 'days') return member.attendanceDays ?? 0
+  if (sortKey === 'voiceMessages') return member.voiceMessages ?? 0
   return member.messages ?? 0
 }
 
@@ -26,8 +28,9 @@ export default function DiscordActivityPanel({ overview }: { overview: DiscordAc
   const measuredMembers = overview.members.filter((member) => member.hasActivityData)
   const totalVoiceSeconds = measuredMembers.reduce((sum, member) => sum + (member.voiceSeconds ?? 0), 0)
   const totalMessages = measuredMembers.reduce((sum, member) => sum + (member.messages ?? 0), 0)
+  const totalVoiceMessages = measuredMembers.reduce((sum, member) => sum + (member.voiceMessages ?? 0), 0)
   const activeMembers = measuredMembers.filter((member) =>
-    (member.voiceSeconds ?? 0) > 0 || (member.attendanceDays ?? 0) > 0 || (member.messages ?? 0) > 0,
+    (member.voiceSeconds ?? 0) > 0 || (member.attendanceDays ?? 0) > 0 || (member.messages ?? 0) > 0 || (member.voiceMessages ?? 0) > 0,
   ).length
 
   const sortedMembers = useMemo(() => [...overview.members].sort((a, b) => {
@@ -58,7 +61,7 @@ export default function DiscordActivityPanel({ overview }: { overview: DiscordAc
         <div>
           <p className="text-[10px] font-black uppercase tracking-[0.18em] text-brand-ink">최근 30일</p>
           <h2 id="discord-activity-heading" className="mt-1 text-xl font-black text-fg">Discord 활동</h2>
-          <p className="mt-1 text-xs text-muted">{overview.from} – {overview.to} · 음성 채널과 메시지 활동 기준</p>
+          <p className="mt-1 text-xs text-muted">{overview.from} – {overview.to} · 음성 채널 체류·음성채팅·메시지 기준</p>
         </div>
         <label className="flex items-center gap-2 text-xs font-bold text-muted">
           정렬
@@ -74,15 +77,16 @@ export default function DiscordActivityPanel({ overview }: { overview: DiscordAc
         </label>
       </div>
 
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">
         <SummaryCard label="총 음성 시간" value={formatDiscordVoiceDuration(totalVoiceSeconds)} />
         <SummaryCard label="활동 멤버" value={`${activeMembers}명`} />
+        <SummaryCard label="총 음성채팅" value={`${totalVoiceMessages.toLocaleString('ko-KR')}개`} />
         <SummaryCard label="총 메시지" value={`${totalMessages.toLocaleString('ko-KR')}개`} />
       </div>
 
       <div className="overflow-hidden rounded-2xl border border-line bg-surface shadow-[0_18px_52px_-34px_var(--color-shadow)] divide-y divide-line">
         {sortedMembers.map((member, index) => (
-          <div key={member.memberId} className="grid min-h-[72px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 sm:grid-cols-[auto_minmax(0,1fr)_130px_100px_100px] sm:px-4">
+          <div key={member.memberId} className="grid min-h-[72px] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-3 py-3 sm:grid-cols-[auto_minmax(0,1fr)_120px_80px_96px_80px] sm:px-4">
             <span className="w-6 text-center text-xs font-black tabular-nums text-subtle">{index + 1}</span>
             <div className="flex min-w-0 items-center gap-3">
               <div className="relative h-9 w-9 shrink-0 overflow-hidden rounded-full border border-line bg-surface-2">
@@ -98,11 +102,12 @@ export default function DiscordActivityPanel({ overview }: { overview: DiscordAc
               <>
                 <p className="text-right text-sm font-black tabular-nums text-brand-ink">{formatDiscordVoiceDuration(member.voiceSeconds ?? 0)}</p>
                 <p className="hidden text-right text-xs font-bold tabular-nums text-muted sm:block">{member.attendanceDays ?? 0}/30일</p>
-                <p className="hidden text-right text-xs font-bold tabular-nums text-muted sm:block">{(member.messages ?? 0).toLocaleString('ko-KR')}개</p>
-                <p className="col-start-2 col-end-4 text-xs text-muted sm:hidden">활동 {member.attendanceDays ?? 0}일 · 메시지 {(member.messages ?? 0).toLocaleString('ko-KR')}개</p>
+                <p className="hidden text-right text-xs font-bold tabular-nums text-muted sm:block" title="음성채팅">🎙 {(member.voiceMessages ?? 0).toLocaleString('ko-KR')}</p>
+                <p className="hidden text-right text-xs font-bold tabular-nums text-muted sm:block" title="메시지">💬 {(member.messages ?? 0).toLocaleString('ko-KR')}</p>
+                <p className="col-start-2 col-end-4 text-xs text-muted sm:hidden">활동 {member.attendanceDays ?? 0}일 · 음성채팅 {(member.voiceMessages ?? 0).toLocaleString('ko-KR')}개 · 메시지 {(member.messages ?? 0).toLocaleString('ko-KR')}개</p>
               </>
             ) : (
-              <p className="text-right text-xs font-bold text-faint sm:col-span-3">측정 정보 없음</p>
+              <p className="text-right text-xs font-bold text-faint sm:col-span-4">측정 정보 없음</p>
             )}
           </div>
         ))}
