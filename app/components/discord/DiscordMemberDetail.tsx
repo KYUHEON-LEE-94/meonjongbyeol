@@ -137,7 +137,7 @@ function DetailBody({ detail }: { detail: ReadyDetail }) {
 
       <VoiceStatesCard voiceSeconds={totals.voiceSeconds} states={states} />
       <DailyBarChart daily={daily} />
-      <DailyList daily={daily} showStates={states !== null} />
+      <DailyList daily={daily} stateColumns={states ? presentStateItems(states) : []} />
     </>
   )
 }
@@ -155,27 +155,48 @@ function stateLabel(value: number | null): string {
   return value === null ? '—' : formatDiscordVoiceDuration(value)
 }
 
+/** 봇이 값을 주는 상태만 표시한다(아직 없는 항목은 숨김). */
+const STATE_ITEMS: { key: keyof DiscordVoiceStatesDto; label: string; hint: string }[] = [
+  { key: 'muted', label: '마이크 끔', hint: '본인이 직접 마이크를 끈 시간' },
+  { key: 'serverMuted', label: '방장 뮤트', hint: '방장(관리자)이 서버 뮤트한 시간' },
+  { key: 'deafened', label: '헤드셋 끔', hint: '스피커까지 끈 시간' },
+  { key: 'afk', label: 'AFK', hint: 'AFK 채널에 있던 시간' },
+  { key: 'streaming', label: '화면공유', hint: '화면 공유·방송한 시간' },
+]
+
+function presentStateItems(states: DiscordVoiceStatesDto) {
+  return STATE_ITEMS.filter((item) => states[item.key] !== null)
+}
+
 function VoiceStatesCard({ voiceSeconds, states }: { voiceSeconds: number; states: DiscordVoiceStatesDto | null }) {
   if (!states) {
     return (
       <p className="rounded-xl border border-dashed border-line px-3 py-3 text-xs text-subtle">
-        음소거·헤드셋 시간은 봇 업데이트 후 표시돼요.
+        마이크·헤드셋 시간은 봇이 기록한 날부터 표시돼요.
       </p>
     )
   }
+  const items = presentStateItems(states)
+  const hasActiveBasis = states.deafened !== null || states.afk !== null
   const active = Math.max(0, voiceSeconds - (states.deafened ?? 0) - (states.afk ?? 0))
   return (
     <div className="rounded-xl border border-line bg-surface p-3">
       <p className="text-xs font-bold text-muted">음성 상태</p>
-      <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-5">
-        <StateItem label="음소거" value={stateLabel(states.muted)} />
-        <StateItem label="헤드셋 끔" value={stateLabel(states.deafened)} />
-        <StateItem label="AFK" value={stateLabel(states.afk)} />
-        <StateItem label="화면공유" value={stateLabel(states.streaming)} />
-        <StateItem label="실제 활동 추정" value={formatDiscordVoiceDuration(active)} hint="음성 시간 − 헤드셋 끔 − AFK" strong />
+      <dl className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {items.map((item) => (
+          <StateItem key={item.key} label={item.label} value={stateLabel(states[item.key])} hint={item.hint} />
+        ))}
+        {hasActiveBasis && (
+          <StateItem label="실제 활동 추정" value={formatDiscordVoiceDuration(active)} hint="음성 시간 − 헤드셋 끔 − AFK" strong />
+        )}
       </dl>
     </div>
   )
+}
+
+/** 날짜별 행에 붙일 상태 요약. 예: "마이크 끔 1분 · 방장 뮤트 7초" */
+function dailyStatesText(states: DiscordVoiceStatesDto | null, columns: typeof STATE_ITEMS): string {
+  return columns.map((item) => `${item.label} ${stateLabel(states?.[item.key] ?? null)}`).join(' · ')
 }
 
 function StateItem({ label, value, hint, strong }: { label: string; value: string; hint?: string; strong?: boolean }) {
@@ -239,7 +260,8 @@ function attendanceText(day: DiscordMemberDailyDto): string {
   return '—'
 }
 
-function DailyList({ daily, showStates }: { daily: DiscordMemberDailyDto[]; showStates: boolean }) {
+function DailyList({ daily, stateColumns }: { daily: DiscordMemberDailyDto[]; stateColumns: typeof STATE_ITEMS }) {
+  const showStates = stateColumns.length > 0
   const rows = useMemo(() => [...daily].reverse(), [daily])
   const [showEmpty, setShowEmpty] = useState(false)
   const visible = showEmpty
@@ -273,7 +295,7 @@ function DailyList({ daily, showStates }: { daily: DiscordMemberDailyDto[]; show
                   <th className="px-3 py-2 text-left font-bold">날짜</th>
                   <th className="px-3 py-2 text-right font-bold">입장</th>
                   <th className="px-3 py-2 text-right font-bold">음성 시간</th>
-                  {showStates && <th className="px-3 py-2 text-right font-bold">음소거 / 헤드셋 끔</th>}
+                  {showStates && <th className="px-3 py-2 text-right font-bold">{stateColumns.map((item) => item.label).join(' / ')}</th>}
                   <th className="px-3 py-2 text-right font-bold">음성채팅</th>
                   <th className="px-3 py-2 text-right font-bold">메시지</th>
                   <th className="px-3 py-2 text-right font-bold">출석</th>
@@ -287,7 +309,7 @@ function DailyList({ daily, showStates }: { daily: DiscordMemberDailyDto[]; show
                     <td className="px-3 py-2 text-right font-black tabular-nums text-brand-ink">{formatDiscordVoiceDuration(day.voiceSeconds)}</td>
                     {showStates && (
                       <td className="px-3 py-2 text-right tabular-nums text-muted">
-                        {stateLabel(day.states?.muted ?? null)} / {stateLabel(day.states?.deafened ?? null)}
+                        {stateColumns.map((item) => stateLabel(day.states?.[item.key] ?? null)).join(' / ')}
                       </td>
                     )}
                     <td className="px-3 py-2 text-right tabular-nums text-muted">{count(day.voiceMessages)}</td>
@@ -308,7 +330,7 @@ function DailyList({ daily, showStates }: { daily: DiscordMemberDailyDto[]; show
                 </div>
                 <p className="mt-0.5 text-[11px] text-muted">
                   입장 {count(day.voiceJoins)}회 · 음성채팅 {count(day.voiceMessages)} · 메시지 {count(day.messages)} · {attendanceText(day)}
-                  {showStates && ` · 음소거 ${stateLabel(day.states?.muted ?? null)} · 헤드셋 끔 ${stateLabel(day.states?.deafened ?? null)}`}
+                  {showStates && ` · ${dailyStatesText(day.states, stateColumns)}`}
                 </p>
               </li>
             ))}

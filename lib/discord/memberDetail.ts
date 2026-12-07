@@ -8,6 +8,7 @@ function toStatesDto(states: DiscordVoiceStates): DiscordVoiceStatesDto | null {
   if (!hasAnyVoiceState(states)) return null
   return {
     muted: states.mutedSeconds,
+    serverMuted: states.serverMutedSeconds,
     deafened: states.deafenedSeconds,
     afk: states.afkSeconds,
     streaming: states.streamingSeconds,
@@ -56,6 +57,22 @@ export async function buildDiscordMemberDetailResponse(
       messages: detail.messages,
     },
     daily,
-    states: toStatesDto(detail),
+    states: toStatesDto(hasAnyVoiceState(detail) ? detail : sumDailyStates(detail.daily)),
   }
+}
+
+const STATE_KEYS = ['mutedSeconds', 'serverMutedSeconds', 'deafenedSeconds', 'afkSeconds', 'streamingSeconds'] as const
+
+/** 봇이 합계 없이 날짜별 값만 줄 때 기간 합계를 만든다. 어느 날에도 값이 없는 필드는 null. */
+function sumDailyStates(daily: DiscordVoiceStates[]): DiscordVoiceStates {
+  const out: DiscordVoiceStates = {
+    mutedSeconds: null, serverMutedSeconds: null, deafenedSeconds: null, afkSeconds: null, streamingSeconds: null,
+  }
+  for (const day of daily) {
+    for (const key of STATE_KEYS) {
+      const v = day[key]
+      if (v !== null) out[key] = (out[key] ?? 0) + v
+    }
+  }
+  return out
 }

@@ -262,9 +262,11 @@ SITE_URL=                           # OG 절대 URL 기준(metadataBase). 미설
   원본 Discord ID 를 클라이언트로 보내지 않기 위해서다(행 클릭 시 안내 문구만).
 - 두 라우트 모두 path/query 는 `members.id`(UUID)만 받고 `discord_id`는 서버에서만 쓴다. 응답(`DiscordMemberDetailResponse`)에 discord_id/user_id 원문 금지.
   공용 변환은 `lib/discord/memberDetail.ts`(빠진 날짜 0 채움). 외부 호출은 `fetchDiscordMemberDetail()`(activity.ts — summary 와 같은 5초·5분 cache·degrade, snowflake 검증).
-- **선택 필드(봇 추가 예정):** `muted_seconds`·`deafened_seconds`·`afk_seconds`·`streaming_seconds`(합계·daily 양쪽). 없음/null/형식 오류면 그 필드만 null
-  (`parseDiscordMemberDetail` — 필수 필드는 기존처럼 전체 거부). 넷 다 null 이면 응답 `states: null` → UI 는 "봇 업데이트 후 표시" 안내.
-  "실제 활동 추정" = 음성 시간 − 헤드셋 끔 − AFK.
+- **선택 필드(음성 상태, 초):** 봇이 2026-12-07 추가한 `user_voice_mute`(본인 마이크 끔 → `muted`)·`oper_voice_mute`(방장 서버 뮤트 → `serverMuted`),
+  추가 예정 `deafened_seconds`·`afk_seconds`·`streaming_seconds`(구 이름 `muted_seconds` 도 폴백 수용). 합계·daily 양쪽, 합계가 없으면 daily 합으로 계산.
+  daily 는 배열이 표준이고 날짜 키 객체도 배열로 바꿔 받는다. 없음/null/형식 오류면 그 필드만 null
+  (`parseDiscordMemberDetail` — 필수 필드는 기존처럼 전체 거부). 전부 null 이면 응답 `states: null` → UI 안내. UI 는 값이 있는 상태만 표시한다.
+  "실제 활동 추정" = 음성 시간 − 헤드셋 끔 − AFK (둘 중 하나라도 있을 때만 표시).
 
 ### 웹 푸시(Web Push / VAPID) + PWA
 

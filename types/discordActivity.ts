@@ -23,7 +23,10 @@ export type DiscordActivityOverview = {
 
 /** 음성 상태 분해(초). 봇이 아직 제공하지 않는 값은 null. */
 export type DiscordVoiceStatesDto = {
+  /** 본인이 마이크를 끈 시간 */
   muted: number | null
+  /** 방장(관리자)이 시킨 서버 뮤트 시간 */
+  serverMuted: number | null
   deafened: number | null
   afk: number | null
   streaming: number | null

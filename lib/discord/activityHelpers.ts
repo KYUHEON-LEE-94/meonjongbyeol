@@ -148,9 +148,14 @@ export function parseDiscordActivitySummary(value: unknown): ParsedDiscordActivi
 
 // ─── 멤버 1명 기간 상세 (GET /api/v1/guilds/{guild_id}/members/{user_id}) ─────────
 
-/** 음성 상태 분해(초). 봇이 아직 제공하지 않으면 각 값이 null 이다. */
+/**
+ * 음성 상태 분해(초). 봇이 아직 제공하지 않으면 각 값이 null 이다.
+ * - mutedSeconds: 본인이 마이크를 끈 시간(봇 필드 `user_voice_mute`, 구 이름 `muted_seconds`)
+ * - serverMutedSeconds: 방장(관리자)이 시킨 서버 뮤트 시간(봇 필드 `oper_voice_mute`)
+ */
 export type DiscordVoiceStates = {
   mutedSeconds: number | null
+  serverMutedSeconds: number | null
   deafenedSeconds: number | null
   afkSeconds: number | null
   streamingSeconds: number | null
@@ -191,17 +196,19 @@ function optionalSeconds(value: unknown): number | null {
 
 function parseVoiceStates(value: Record<string, unknown>): DiscordVoiceStates {
   return {
-    mutedSeconds: optionalSeconds(value.muted_seconds),
+    mutedSeconds: optionalSeconds(value.user_voice_mute ?? value.muted_seconds),
+    serverMutedSeconds: optionalSeconds(value.oper_voice_mute ?? value.server_muted_seconds),
     deafenedSeconds: optionalSeconds(value.deafened_seconds),
     afkSeconds: optionalSeconds(value.afk_seconds),
     streamingSeconds: optionalSeconds(value.streaming_seconds),
   }
 }
 
-/** 네 상태 중 하나라도 값이 있으면 true — 봇이 상태 필드를 제공하는지 판별한다. */
+/** 상태 중 하나라도 값이 있으면 true — 봇이 상태 필드를 제공하는지 판별한다. */
 export function hasAnyVoiceState(states: DiscordVoiceStates): boolean {
   return (
     states.mutedSeconds !== null ||
+    states.serverMutedSeconds !== null ||
     states.deafenedSeconds !== null ||
     states.afkSeconds !== null ||
     states.streamingSeconds !== null
@@ -232,8 +239,17 @@ function parseDaily(value: unknown): ParsedDiscordDailyActivity | null {
 }
 
 /** 멤버 상세 응답 검증. 필수 필드·daily 행이 하나라도 틀리면 전체 거부, 상태 필드만 개별 null. */
+/** daily 는 배열(`[{date,...}]`)이 표준이고, 날짜 키 객체(`{"2026-12-07": {...}}`)도 배열로 바꿔 받는다. */
+function normalizeDaily(value: unknown): unknown[] | null {
+  if (Array.isArray(value)) return value
+  if (!isRecord(value)) return null
+  return Object.entries(value).map(([date, day]) => (isRecord(day) ? { date, ...day } : day))
+}
+
 export function parseDiscordMemberDetail(value: unknown): ParsedDiscordMemberDetail | null {
-  if (!isRecord(value) || !Array.isArray(value.daily)) return null
+  if (!isRecord(value)) return null
+  const rawDaily = normalizeDaily(value.daily)
+  if (!rawDaily) return null
   if (
     !isNonEmptyString(value.user_id) ||
     !isNonNegativeInteger(value.attendance_days) ||
@@ -245,7 +261,7 @@ export function parseDiscordMemberDetail(value: unknown): ParsedDiscordMemberDet
   ) return null
 
   const daily: ParsedDiscordDailyActivity[] = []
-  for (const day of value.daily) {
+  for (const day of rawDaily) {
     const parsed = parseDaily(day)
     if (!parsed) return null
     daily.push(parsed)
