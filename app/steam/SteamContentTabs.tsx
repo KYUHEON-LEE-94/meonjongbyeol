@@ -1,6 +1,6 @@
 'use client'
 
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useId, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 
 type TabId = 'together' | 'shared' | 'deals'
 
@@ -16,8 +16,24 @@ type SteamContentTabsProps = {
   deals: ReactNode
 }
 
+function subscribeToTabHash(onChange: () => void) {
+  window.addEventListener('hashchange', onChange)
+  window.addEventListener('popstate', onChange)
+  return () => {
+    window.removeEventListener('hashchange', onChange)
+    window.removeEventListener('popstate', onChange)
+  }
+}
+
+function readTabHash(): TabId {
+  const hash = window.location.hash.slice(1)
+  return TABS.find((tab) => tab.id === hash)?.id ?? 'together'
+}
+
+function defaultTab(): TabId { return 'together' }
+
 export default function SteamContentTabs({ together, shared, deals }: SteamContentTabsProps) {
-  const [activeTab, setActiveTab] = useState<TabId>('together')
+  const activeTab = useSyncExternalStore(subscribeToTabHash, readTabHash, defaultTab)
   const panels: Record<TabId, ReactNode> = { together, shared, deals }
   const idPrefix = useId()
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -25,7 +41,7 @@ export default function SteamContentTabs({ together, shared, deals }: SteamConte
   const selectTab = (index: number) => {
     const tab = TABS[index]
     if (!tab) return
-    setActiveTab(tab.id)
+    window.location.assign(`#${tab.id}`)
     tabRefs.current[index]?.focus()
   }
 
@@ -49,7 +65,7 @@ export default function SteamContentTabs({ together, shared, deals }: SteamConte
   }
 
   return (
-    <section>
+    <section id="deals">
       <div
         role="tablist"
         aria-label="스팀 콘텐츠"
@@ -72,7 +88,7 @@ export default function SteamContentTabs({ together, shared, deals }: SteamConte
               aria-selected={isActive}
               aria-controls={panelId}
               tabIndex={isActive ? 0 : -1}
-              onClick={() => setActiveTab(tab.id)}
+              onClick={() => selectTab(index)}
               onKeyDown={(event) => onTabKeyDown(event, index)}
               className={`flex-1 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 sm:flex-none ${
                 isActive
