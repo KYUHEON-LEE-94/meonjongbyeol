@@ -69,7 +69,7 @@ export async function applyRoleWithdrawals(
   assertOk(recordError, '탈퇴 기록 조회 실패')
 
   const roles = new Map(activity.members.map((m) => [m.userId, { inGuild: m.inGuild, roleCount: m.roleCount }]))
-  const feedStatus = new Map((feed ?? []).map((a) => [a.discordId, a.status]))
+  const eligible = new Map((feed ?? []).map((a) => [a.discordId, a.eligible]))
   const records = new Map<string, AccessRecord>(
     (recordRows ?? []).map((r) => [r.member_id as string, { roleMissingSince: r.role_missing_since, withdrawnAt: r.withdrawn_at }]),
   )
@@ -81,7 +81,7 @@ export async function applyRoleWithdrawals(
     members.map((m) => ({
       id: m.id,
       status: m.status,
-      access: resolveAccess(roles.get(m.discord_id) ?? null, feedStatus.get(m.discord_id) ?? null),
+      access: resolveAccess(roles.get(m.discord_id) ?? null, eligible.get(m.discord_id) ?? null),
     })),
     records,
     { now: Date.now(), graceMs: GRACE_MS, maxPerRun: maxPerRun() },

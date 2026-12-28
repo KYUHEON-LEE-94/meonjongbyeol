@@ -5,7 +5,7 @@
 -- ⚠ 봇의 계정 발급 API 가 준비되기 전에는 실행·배포하지 않는다.
 -- 순서: SQL 먼저 → 배포 → NEXT_PUBLIC_BOT_ACCOUNTS_ENABLED=true 로 재배포 → 크론 등록
 --
--- 비밀번호 원문은 어디에도 저장하지 않는다(bcrypt 해시만).
+-- 비밀번호 원문은 어디에도 저장하지 않는다(Argon2id 해시만).
 -- 두 테이블 모두 B 그룹(RLS enable, 정책 0개) — anon/authenticated 완전 차단.
 -- ============================================================================
 begin;
@@ -21,8 +21,9 @@ create table if not exists public.bot_accounts (
   discord_id       text primary key,
   member_id        uuid references public.members(id) on delete set null,
   login_id         text not null,
-  password_hash    text not null,
-  status           text not null check (status in ('active', 'revoked')),
+  password_hash    text,                      -- 아직 PW 를 받지 않은 사람은 null
+  password_updated_at timestamptz,
+  eligible         boolean not null,          -- 서버에 있고 역할이 1개 이상
   issued_at        timestamptz not null,
   failed_attempts  int not null default 0,
   attempt_window_started_at timestamptz,
@@ -44,7 +45,7 @@ alter table public.member_withdrawals enable row level security;
 -- STEP 4. 로그인 시도 1회를 원자적으로 세고 계정을 돌려준다(10분에 10회).
 create or replace function public.bot_account_login_attempt(p_login_id text)
 returns table (
-  out_discord_id text, out_member_id uuid, out_password_hash text, out_status text, out_allowed boolean
+  out_discord_id text, out_member_id uuid, out_password_hash text, out_eligible boolean, out_allowed boolean
 )
 language sql
 security definer
@@ -60,7 +61,7 @@ as $$
              or a.attempt_window_started_at < pg_catalog.now() - interval '10 minutes' then pg_catalog.now()
            else a.attempt_window_started_at end
    where pg_catalog.lower(a.login_id) = pg_catalog.lower(p_login_id)
-  returning a.discord_id, a.member_id, a.password_hash, a.status, a.failed_attempts <= 10;
+  returning a.discord_id, a.member_id, a.password_hash, a.eligible, a.failed_attempts <= 10;
 $$;
 
 -- STEP 5. 비밀번호 재발급 시 기존 로그인 세션을 모두 끊는다.

@@ -6,6 +6,7 @@ import { supabaseClient } from '@/lib/supabase'
 import { sanitizeNextPath } from '@/lib/auth/discord'
 import { BOT_ACCOUNTS_ENABLED, GUILD_GATE_ID } from '@/lib/constants/features'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { LOGIN_ID_MAX } from '@/lib/botAccounts/rules'
 import { ALERT, BTN_PRIMARY, CARD, HERO, INPUT, LABEL } from '@/lib/ui/styles'
 
 function DiscordIcon() {
@@ -89,18 +90,18 @@ function AccountLoginForm({ nextPath }: { nextPath: string }) {
       <form onSubmit={handleSubmit} className="mt-5 space-y-3">
         <div className="space-y-1.5">
           <label htmlFor="login-id" className={LABEL}>아이디</label>
-          <input id="login-id" className={INPUT} value={loginId} onChange={(e) => setLoginId(e.target.value)} maxLength={40} autoComplete="username" autoCapitalize="none" spellCheck={false} required />
+          <input id="login-id" className={INPUT} value={loginId} onChange={(e) => setLoginId(e.target.value)} maxLength={LOGIN_ID_MAX} autoComplete="username" autoCapitalize="none" spellCheck={false} required />
         </div>
         <div className="space-y-1.5">
           <label htmlFor="login-password" className={LABEL}>비밀번호</label>
-          <input id="login-password" type="password" className={INPUT} value={password} onChange={(e) => setPassword(e.target.value)} maxLength={72} autoComplete="current-password" required />
+          <input id="login-password" type="password" className={INPUT} value={password} onChange={(e) => setPassword(e.target.value)} maxLength={128} autoComplete="current-password" required />
         </div>
         {error && <div role="alert" className={ALERT.error}>{error}</div>}
         <button type="submit" disabled={loading} className={`${BTN_PRIMARY} w-full`}>
           {loading ? '로그인 중...' : '로그인'}
         </button>
         <p className="text-xs leading-relaxed text-muted">
-          아이디와 비밀번호는 디스코드에서 권한을 받으면 봇이 본인에게만 알려줘요.
+          디스코드 계정 발급 채널에서 [내 계정 확인]을 누르면 본인에게만 보여요. 잊었다면 [비밀번호 재발급]을 눌러주세요.
         </p>
       </form>
   )

@@ -210,6 +210,7 @@ DISCORD_ACTIVITY_API_KEY=            # ⚠ 서버 전용. Discord 활동 요약 
 DISCORD_ACTIVITY_GUILD_ID=1556608001845239828  # 활동을 조회할 먼종별 Discord 서버 ID (2026-11-25 새 서버로 교체 — 봇 초대 필요)
 DISCORD_ACTIVITY_API_BASE_URL=https://tactician-discord-bot-mwonjonggem.up.railway.app
 NEXT_PUBLIC_BOT_ACCOUNTS_ENABLED=      # 'true' 일 때만 봇 발급 계정 로그인·크론 활성. 봇 API + 20261228 SQL 준비 전에는 비워 둔다
+SITE_ACCOUNT_SYNC_KEY=               # ⚠ 서버 전용. 봇 사이트 계정 API Bearer 키(활동 API 키와 별도). NEXT_PUBLIC_ 금지
 BOT_WITHDRAW_MAX_PER_RUN=3          # 1회 크론에서 자동 탈퇴시킬 최대 인원. 넘으면 봇 장애로 보고 전원 중단
 REMINDER_WINDOW_MIN=30              # 내전 시작 몇 분 전부터 디스코드 채널 "임박" 알림을 보낼지
 NEXT_PUBLIC_VAPID_PUBLIC_KEY=       # 웹 푸시 VAPID 공개키(base64url). 공개값이라 NEXT_PUBLIC_ 가능
@@ -643,15 +644,17 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 꺼져 있으면 로그인 폼·API·크론이 모두 비활성이다. 마이그레이션: `scripts/sql/20261228_bot_accounts.sql`.
 
 - **흐름:** 관리자가 디스코드 권한 부여 → 봇이 계정 발급(본인에게만 표시) → `GET /api/cron/sync-bot-accounts`(5분, Bearer)가 받아 승인 멤버로 등록 → `/login` 아이디·비밀번호.
-- **API 초안(미확정):** `GET /api/v1/guilds/{guild_id}/accounts` → `{ guild_id, accounts: [{ user_id(문자열), user_name, avatar_url, login_id, password_hash(bcrypt, cost 10~14), status: 'active'|'revoked', issued_at }] }`.
-  항상 전체 목록. 비밀번호 원문은 받지 않는다. 재발급하면 `password_hash`와 `issued_at`을 바꾼다. 파서는 `rules.ts` 한 곳.
+- **봇 API(QA 명세 2026-12-28 확인):** `GET /api/v1/site-accounts?limit=100&cursor=` → `{ items: [{ discord_id, guild_id, login_id, eligible, password_hash(Argon2id|null), password_updated_at, display_name, username, avatar_url, issued_at … }], next_cursor }`.
+  인증은 활동 API 와 **별도 키** `SITE_ACCOUNT_SYNC_KEY`. 일부 페이지라도 실패하면 이번 회차 전체를 버린다. 파서는 `rules.ts` 한 곳.
+  **`eligible` = 서버에 있고 역할이 1개 이상.** 역할이 없거나 서버를 나가면 false → 로그인은 즉시 차단, 탈퇴는 30분 유예 뒤. 계정이 없는 멤버만 활동 요약의 `in_guild`/`role_ids`로 판정한다.
+  `password_updated_at`이 바뀌면 기존 세션을 모두 끊는다. `password_hash` null = 아직 비밀번호를 받지 않음(로그인 불가).
 - **비밀번호는 `bot_accounts`에만 두고 서버가 직접 비교한다.** Supabase Auth 는 기존 유저의 `password_hash` 갱신을 무시하기 때문이다.
   확인 후 `generateLink` → `verifyOtp`로 **`members.user_id`의 기존 auth 유저** 세션을 연다 — 디스코드로 쓰던 멤버도 같은 계정·기록을 쓴다. 메일은 발송되지 않는다.
 - **탈퇴 = `members.status='withdrawn'` + auth ban.** 행·포인트·내전 기록은 지우지 않는다. 서버를 나갔거나 역할 0개가 30분 이어진 **approved** 멤버만 대상이고,
   관리자(admins)와 pending 은 제외. 봇이 값을 안 주면(unknown) 아무도 탈퇴시키지 않는다. 권한이 돌아오면 자동 복구, 관리자 '다시 승인'도 가능.
   `?dry=1`은 DB 변경 없이 대상 이름만 돌려준다 — **켜기 전에 반드시 먼저 확인한다.**
 - 발급 멤버는 권한 부여가 곧 승인이라 첫 라이엇 등록에 재승인을 요구하지 않는다(`isBotIssuedMember`). 롤·스팀이 모두 없으면 로그인 후 `/onboarding`으로 안내하고 '나중에 하기'를 허용한다.
-- 추방(행 삭제)된 멤버는 `bot_accounts` 행이 `member_id=null`로 남아 크론이 되살리지 않는다(`issued_at`이 새로워지면 다시 만든다).
+- 추방(행 삭제)된 멤버는 `bot_accounts` 행이 `member_id=null`로 남아 크론이 되살리지 않는다(`issued_at`이 새로워지거나 `eligible`이 false→true 로 바뀌면 다시 만든다).
 
 ## 다중 라이엇 계정 · 대표 계정 (`riot_accounts`)
 

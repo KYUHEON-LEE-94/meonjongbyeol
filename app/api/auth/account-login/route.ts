@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server'
-import { compare } from 'bcryptjs'
+import { argon2Verify } from 'hash-wasm'
 import { supabaseAdmin } from '@/lib/supabaseAdmin'
 import { createRouteClient } from '@/lib/supabase/route'
 import { BOT_ACCOUNTS_ENABLED } from '@/lib/constants/features'
 import { sanitizeNextPath } from '@/lib/auth/discord'
 import { claimDailyLogin } from '@/lib/points/claims'
+import { LOGIN_ID_MAX } from '@/lib/botAccounts/rules'
 import { internalEmail } from '@/lib/botAccounts/provision'
 import { findMemberNeedingSetup } from '@/lib/botAccounts/member'
 
@@ -12,14 +13,14 @@ export const dynamic = 'force-dynamic'
 export const runtime = 'nodejs'
 
 /** 없는 아이디도 같은 시간이 걸리게 비교하는 더미 해시(원문은 버린 무작위 값). */
-const DUMMY_HASH = '$2b$10$s6ggP48endi1Pr3x/d7Fa.KZdxKq544bAZ901NZ5RpTxNtPjxbQh2'
+const DUMMY_HASH = '$argon2id$v=19$m=65536,t=3,p=4$XgfL7ERRF6fva8h/bsc/aw$b39rssGdiiSOrUAewAwCzE384Thnu14Z70AqL0V3PLQ'
 const WRONG = '아이디 또는 비밀번호가 맞지 않아요.'
 
 type Attempt = {
   out_discord_id: string
   out_member_id: string | null
-  out_password_hash: string
-  out_status: string
+  out_password_hash: string | null
+  out_eligible: boolean
   out_allowed: boolean
 }
 
@@ -63,7 +64,7 @@ export async function POST(request: Request) {
   const loginId = typeof body?.login_id === 'string' ? body.login_id.trim() : ''
   const password = typeof body?.password === 'string' ? body.password : ''
   if (!loginId || !password) return fail(400, '아이디와 비밀번호를 입력해주세요.')
-  if (loginId.length > 40 || password.length > 72) return fail(401, WRONG)
+  if (loginId.length > LOGIN_ID_MAX || password.length > 128) return fail(401, WRONG)
 
   const { data, error } = await supabaseAdmin.rpc('bot_account_login_attempt', { p_login_id: loginId })
   if (error) {
@@ -73,13 +74,13 @@ export async function POST(request: Request) {
   const account = ((data ?? []) as Attempt[])[0]
   if (account && !account.out_allowed) return fail(429, '로그인을 너무 많이 시도했어요. 10분 뒤에 다시 시도해주세요.')
 
-  const matched = await compare(password, account?.out_password_hash ?? DUMMY_HASH)
+  const matched = await argon2Verify({ password, hash: account?.out_password_hash ?? DUMMY_HASH })
   if (!account || !matched) return fail(401, WRONG)
 
   const { data: member } = account.out_member_id
     ? await supabaseAdmin.from('members').select('id, user_id, status').eq('id', account.out_member_id).maybeSingle()
     : { data: null }
-  if (account.out_status !== 'active' || !member?.user_id || member.status !== 'approved') {
+  if (!account.out_eligible || !member?.user_id || member.status !== 'approved') {
     return fail(403, '이용할 수 없는 계정이에요. 디스코드 권한을 확인하거나 관리자에게 문의해주세요.')
   }
 

@@ -6,7 +6,7 @@ import { BOT_ACCOUNTS_ENABLED } from '@/lib/constants/features'
 export async function isBotIssuedMember(memberId: string): Promise<boolean> {
   if (!BOT_ACCOUNTS_ENABLED) return false
   const { data, error } = await supabaseAdmin
-    .from('bot_accounts').select('discord_id').eq('member_id', memberId).eq('status', 'active').maybeSingle()
+    .from('bot_accounts').select('discord_id').eq('member_id', memberId).eq('eligible', true).maybeSingle()
   if (error) console.error('[bot-accounts] 발급 여부 조회 실패', error.message)
   return Boolean(data)
 }

@@ -17,8 +17,9 @@ type StoredAccount = {
   discord_id: string
   member_id: string | null
   login_id: string
-  password_hash: string
-  status: string
+  password_hash: string | null
+  password_updated_at: string | null
+  eligible: boolean
   issued_at: string
 }
 type MemberRow = { id: string; user_id: string | null; status: string }
@@ -96,21 +97,32 @@ async function ensureMember(account: BotAccount): Promise<{ memberId: string; ou
 export async function provisionBotAccounts(accounts: BotAccount[], adminDiscordIds: Set<string>): Promise<ProvisionResult> {
   const result: ProvisionResult = { created: 0, linked: 0, updated: 0, skipped: 0, failed: 0 }
   const { data, error } = await supabaseAdmin
-    .from('bot_accounts').select('discord_id, member_id, login_id, password_hash, status, issued_at')
+    .from('bot_accounts').select('discord_id, member_id, login_id, password_hash, password_updated_at, eligible, issued_at')
   if (error) throw new Error(`bot_accounts 조회 실패: ${error.message}`)
   const stored = new Map((data as StoredAccount[]).map((row) => [row.discord_id, row]))
 
   for (const account of accounts) {
     const prev = stored.get(account.discordId)
     const reissued = prev ? Date.parse(account.issuedAt) > Date.parse(prev.issued_at) : false
-    const passwordChanged = Boolean(prev && prev.password_hash !== account.passwordHash)
-    const same = prev && !passwordChanged && !reissued && prev.login_id === account.loginId && prev.status === account.status
+    const passwordChanged = Boolean(prev && (
+      prev.password_hash !== account.passwordHash ||
+      (prev.password_updated_at ? Date.parse(prev.password_updated_at) : null) !==
+        (account.passwordUpdatedAt ? Date.parse(account.passwordUpdatedAt) : null)
+    ))
+    // 추방된 멤버는 새로 발급됐거나 권한을 뺐다가 다시 받았을 때만 되살린다.
+    const expelled = Boolean(prev && !prev.member_id && !(account.eligible && (reissued || !prev.eligible)))
+    const same = prev && !passwordChanged && !reissued && prev.login_id === account.loginId && prev.eligible === account.eligible
     if (
       adminDiscordIds.has(account.discordId) ||
-      (!prev && account.status === 'revoked') ||
-      (prev && !prev.member_id && !reissued) || // 추방된 멤버 — 새로 발급됐을 때만 다시 만든다
+      (!prev && !account.eligible) ||
+      expelled ||
       (same && prev.member_id)
     ) {
+      if (expelled && prev?.eligible && !account.eligible) {
+        const { error: eligibleError } = await supabaseAdmin
+          .from('bot_accounts').update({ eligible: false }).eq('discord_id', account.discordId)
+        if (eligibleError) console.error('[bot-accounts] 권한 상태 저장 실패', eligibleError.message)
+      }
       result.skipped += 1
       continue
     }
@@ -119,18 +131,20 @@ export async function provisionBotAccounts(accounts: BotAccount[], adminDiscordI
       const ensured = prev?.member_id
         ? { memberId: prev.member_id, outcome: 'updated' as const }
         : await ensureMember(account)
+      // 저장보다 먼저 끊는다 — 실패하면 다음 크론이 다시 시도한다. 첫 비밀번호 수령은 끊을 이유가 없다.
+      if (passwordChanged && prev?.password_hash) await revokeSessions(ensured.memberId)
       const { error: upsertError } = await supabaseAdmin.from('bot_accounts').upsert({
         discord_id: account.discordId,
         member_id: ensured.memberId,
         login_id: account.loginId,
         password_hash: account.passwordHash,
-        status: account.status,
+        password_updated_at: account.passwordUpdatedAt,
+        eligible: account.eligible,
         issued_at: account.issuedAt,
         ...(passwordChanged ? { failed_attempts: 0, attempt_window_started_at: null } : {}),
         updated_at: new Date().toISOString(),
       })
       if (upsertError) throw new Error(`계정 저장 실패: ${upsertError.message}`)
-      if (passwordChanged) await revokeSessions(ensured.memberId)
       result[ensured.outcome] += 1
     } catch (e) {
       result.failed += 1
@@ -141,8 +155,9 @@ export async function provisionBotAccounts(accounts: BotAccount[], adminDiscordI
 }
 
 async function revokeSessions(memberId: string) {
-  const { data } = await supabaseAdmin.from('members').select('user_id').eq('id', memberId).maybeSingle()
+  const { data, error: memberError } = await supabaseAdmin.from('members').select('user_id').eq('id', memberId).maybeSingle()
+  if (memberError) throw new Error(`멤버 조회 실패: ${memberError.message}`)
   if (!data?.user_id) return
   const { error } = await supabaseAdmin.rpc('revoke_user_sessions', { p_user_id: data.user_id })
-  if (error) console.error('[bot-accounts] 기존 세션 종료 실패', error.message)
+  if (error) throw new Error(`기존 세션 종료 실패: ${error.message}`)
 }
