@@ -121,7 +121,8 @@ function parseMember(value: unknown): ParsedDiscordActivityMember | null {
     voiceMessages: value.voice_messages,
     messages: value.messages,
     inGuild: typeof value.in_guild === 'boolean' ? value.in_guild : null,
-    roleCount: Array.isArray(value.role_ids) ? value.role_ids.filter((id) => typeof id === 'string' && id.length > 0).length : null,
+    // in_guild 를 모르면 role_ids 가 빈 배열이어도 '역할 없음'으로 단정하지 않는다.
+    roleCount: typeof value.in_guild === 'boolean' && Array.isArray(value.role_ids) ? value.role_ids.filter((id) => typeof id === 'string' && id.length > 0).length : null,
   }
 }
 

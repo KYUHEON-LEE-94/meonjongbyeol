@@ -28,7 +28,8 @@ export async function getViewerMember(): Promise<Viewer | null> {
   const user = await getCurrentUser()
   if (!user) return null
 
-  const columns = 'id, member_name, status'
+  const columns = 'id, member_name, status, user_id'
+  const toViewer = (row: ViewerMember): ViewerMember => ({ id: row.id, member_name: row.member_name, status: row.status })
 
   const { data: byUserId } = await supabaseAdmin
     .from('members')
@@ -36,7 +37,7 @@ export async function getViewerMember(): Promise<Viewer | null> {
     .eq('user_id', user.id)
     .maybeSingle()
 
-  let member: ViewerMember | null = byUserId ?? null
+  let member: ViewerMember | null = byUserId ? toViewer(byUserId) : null
 
   if (!member) {
     // user_id 미연결 계정 대비 읽기 전용 fallback (백필은 auth 콜백/requireAdmin이 담당)
@@ -47,7 +48,8 @@ export async function getViewerMember(): Promise<Viewer | null> {
         .select(columns)
         .eq('discord_id', discordId)
         .maybeSingle()
-      member = byDiscord ?? null
+      // 다른 로그인 계정이 이미 연결된 행은 내 것으로 취급하지 않는다(findMyMember 와 같은 규칙).
+      if (byDiscord && (!byDiscord.user_id || byDiscord.user_id === user.id)) member = toViewer(byDiscord)
     }
   }
 

@@ -4,12 +4,18 @@ import { isDiscordAvatarUrl } from '@/lib/members/avatar'
 /**
  * Discord provider의 고유 숫자 ID(snowflake)를 추출한다.
  * identities가 비어있는 세션(토큰만 복원된 경우)을 대비해 user_metadata를 fallback으로 사용한다.
+ *
+ * ★ user_metadata 는 사용자가 `auth.updateUser`(또는 이메일 가입의 data)로 직접 쓸 수 있다.
+ *   이 값으로 members/admins 를 매칭하므로, 사용자가 바꿀 수 없는 app_metadata.provider 가
+ *   'discord' 인 계정에만 fallback 을 허용한다. 이 조건을 지우면 남의 discord_id 로 사칭할 수 있다.
  */
 export function getDiscordId(user: User | null | undefined): string | null {
   if (!user) return null
 
   const identityId = user.identities?.find((i) => i.provider === 'discord')?.id
   if (typeof identityId === 'string' && identityId.length > 0) return identityId
+
+  if (user.app_metadata?.provider !== 'discord') return null
 
   const providerId = user.user_metadata?.provider_id
   if (typeof providerId === 'string' && providerId.length > 0) return providerId
