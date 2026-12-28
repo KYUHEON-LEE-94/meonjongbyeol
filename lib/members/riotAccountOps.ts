@@ -20,6 +20,7 @@ import {
   nextAccountNo,
   pickPrimaryAccount,
 } from '@/lib/members/primaryAccount'
+import { isBotIssuedMember } from '@/lib/botAccounts/member'
 import { RIOT_ID_NOT_FOUND_MESSAGE, verifyRiotId } from '@/lib/riot/verifyRiotId'
 
 /**
@@ -170,7 +171,8 @@ export async function addRiotAccount(ctx: RiotOpCtx, body: unknown): Promise<Rio
   if (isFirst) {
     const failed = await mirrorOrFail(ctx.memberId)
     if (failed) return failed
-    if (shouldReapprove(ctx, REQUIRE_REAPPROVAL_ON_RIOT_ID_CHANGE)) {
+    // 봇 발급 멤버의 첫 계정은 재승인하지 않는다(권한 부여 = 승인).
+    if (shouldReapprove(ctx, REQUIRE_REAPPROVAL_ON_RIOT_ID_CHANGE) && !(await isBotIssuedMember(ctx.memberId))) {
       const pendingError = await markMemberPending(ctx.memberId)
       if (pendingError) return { ok: false, status: 500, message: pendingError }
       backToPending = true

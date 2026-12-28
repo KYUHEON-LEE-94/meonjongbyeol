@@ -42,6 +42,17 @@ function buildItems(s: ProfileStatus): Item[] {
       href: '/profile',
       cta: '상태 보기',
     },
+    // 봇이 발급한 계정은 롤·스팀 없이도 승인된다. 둘 다 없을 때만 따로 안내한다.
+    ...(s.status === 'approved' && s.riotAccountCount === 0 && !s.hasSteam
+      ? [{
+          key: 'account',
+          label: '롤 또는 스팀 계정 등록',
+          done: false,
+          hint: '하나만 등록해도 랭킹이나 게임 찾기를 쓸 수 있어요.',
+          href: '/onboarding',
+          cta: '등록하기',
+        }]
+      : []),
     {
       key: 'steam',
       label: '스팀 계정 연결',

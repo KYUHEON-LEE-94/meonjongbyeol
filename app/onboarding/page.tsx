@@ -5,6 +5,7 @@ import { supabaseService } from '@/lib/supabase/service'
 import { getDiscordId } from '@/lib/auth/discord'
 import { CONTAINER, SHELL } from '@/lib/ui/styles'
 import HeroBanner from '@/app/components/ui/HeroBanner'
+import { findMemberNeedingSetup } from '@/lib/botAccounts/member'
 import OnboardingClient from './OnboardingClient'
 
 export const dynamic = 'force-dynamic'
@@ -47,8 +48,11 @@ export default async function OnboardingPage() {
     redirect('/login')
   }
 
+  // 봇이 계정을 발급한 멤버의 첫 로그인: 이미 승인됐고 롤·스팀 등록만 남았다.
+  const setup = await findMemberNeedingSetup(user.id)
+
   // 이미 등록된 사용자가 직접 접근하면 온보딩 반복을 막고 대시보드로 돌려보낸다.
-  if (await isRegisteredMember(user.id, getDiscordId(user))) {
+  if (!setup && await isRegisteredMember(user.id, getDiscordId(user))) {
     redirect('/')
   }
 
@@ -59,11 +63,13 @@ export default async function OnboardingPage() {
           kicker="Welcome"
           title="먼종별에 오신 걸 환영해요"
           priority
-          description="라이엇 ID 또는 스팀 계정 중 하나는 꼭 필요해요. 등록하면 관리자 승인 후 롤 랭킹·함께 할 스팀 게임·내전을 이용할 수 있어요."
+          description={setup
+            ? '롤이나 스팀 계정을 등록하면 롤 랭킹과 함께 할 스팀 게임 찾기를 바로 이용할 수 있어요.'
+            : '라이엇 ID 또는 스팀 계정 중 하나는 꼭 필요해요. 등록하면 관리자 승인 후 롤 랭킹·함께 할 스팀 게임·내전을 이용할 수 있어요.'}
           className="mb-8"
         />
 
-        <OnboardingClient />
+        <OnboardingClient setupName={setup?.memberName ?? null} />
       </div>
     </div>
   )

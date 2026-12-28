@@ -1,12 +1,13 @@
 'use client'
 
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useState, type FormEvent } from 'react'
 import BrandSticker from '@/app/components/ui/BrandSticker'
 import { supabaseClient } from '@/lib/supabase'
 import { sanitizeNextPath } from '@/lib/auth/discord'
-import { GUILD_GATE_ID } from '@/lib/constants/features'
+import { BOT_ACCOUNTS_ENABLED, GUILD_GATE_ID } from '@/lib/constants/features'
 import { useRouter, useSearchParams } from 'next/navigation'
-import { ALERT, CARD, HERO } from '@/lib/ui/styles'
+import { LOGIN_ID_MAX } from '@/lib/botAccounts/rules'
+import { ALERT, BTN_PRIMARY, CARD, HERO, INPUT, LABEL } from '@/lib/ui/styles'
 
 function DiscordIcon() {
   return (
@@ -54,6 +55,55 @@ function DiscordDataNotice() {
           서버에서의 음성 참여 시간과 메시지 수는 로그인과 별개로 디스코드 봇이 집계해요.
         </p>
       </section>
+  )
+}
+
+/** 디스코드 봇이 발급한 아이디/비밀번호 로그인. 디스코드 권한 동의 화면을 거치지 않는다. */
+function AccountLoginForm({ nextPath }: { nextPath: string }) {
+  const [loginId, setLoginId] = useState('')
+  const [password, setPassword] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleSubmit = async (e: FormEvent) => {
+    e.preventDefault()
+    if (loading) return
+    setLoading(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/auth/account-login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ login_id: loginId, password, next: nextPath }),
+      })
+      const body = (await res.json().catch(() => null)) as { ok?: boolean; message?: string; redirect?: string } | null
+      if (!res.ok || !body?.ok) throw new Error(body?.message ?? '로그인하지 못했어요.')
+      // 서버가 심은 세션 쿠키를 모든 화면이 새로 읽도록 전체 이동한다.
+      window.location.assign(sanitizeNextPath(body.redirect))
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '로그인 중 오류가 발생했어요.')
+      setLoading(false)
+    }
+  }
+
+  return (
+      <form onSubmit={handleSubmit} className="mt-5 space-y-3">
+        <div className="space-y-1.5">
+          <label htmlFor="login-id" className={LABEL}>아이디</label>
+          <input id="login-id" className={INPUT} value={loginId} onChange={(e) => setLoginId(e.target.value)} maxLength={LOGIN_ID_MAX} autoComplete="username" autoCapitalize="none" spellCheck={false} required />
+        </div>
+        <div className="space-y-1.5">
+          <label htmlFor="login-password" className={LABEL}>비밀번호</label>
+          <input id="login-password" type="password" className={INPUT} value={password} onChange={(e) => setPassword(e.target.value)} maxLength={128} autoComplete="current-password" required />
+        </div>
+        {error && <div role="alert" className={ALERT.error}>{error}</div>}
+        <button type="submit" disabled={loading} className={`${BTN_PRIMARY} w-full`}>
+          {loading ? '로그인 중...' : '로그인'}
+        </button>
+        <p className="text-xs leading-relaxed text-muted">
+          디스코드 계정 발급 채널에서 [내 계정 확인]을 누르면 본인에게만 보여요. 잊었다면 [비밀번호 재발급]을 눌러주세요.
+        </p>
+      </form>
   )
 }
 
@@ -137,7 +187,11 @@ function LoginInner() {
         <div className="relative mx-auto flex w-full max-w-md flex-col justify-center">
           <div className={`${CARD} p-7 sm:p-8`}>
             <h2 className="text-lg font-black text-fg">로그인하고 시작하기</h2>
-            <p className="mt-1 text-sm text-muted">Discord 계정 하나면 아래 기능을 모두 이용할 수 있어요.</p>
+            <p className="mt-1 text-sm text-muted">
+              {BOT_ACCOUNTS_ENABLED ? '봇이 발급한 아이디로 로그인하세요. 이메일은 받지 않아요.' : 'Discord 계정 하나면 아래 기능을 모두 이용할 수 있어요.'}
+            </p>
+
+            {BOT_ACCOUNTS_ENABLED && <AccountLoginForm nextPath={nextPath} />}
 
             {/* 기능 소개 */}
             <ul className="mt-5 grid grid-cols-2 gap-2">
@@ -154,6 +208,9 @@ function LoginInner() {
               ))}
             </ul>
 
+            {BOT_ACCOUNTS_ENABLED && (
+                <p className="mt-6 border-t border-line pt-5 text-sm font-bold text-fg">기존처럼 디스코드로 로그인하기</p>
+            )}
             <DiscordDataNotice />
 
             {displayError && (

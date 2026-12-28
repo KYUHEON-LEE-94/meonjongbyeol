@@ -12,3 +12,10 @@
  * 클라이언트의 scopes 요청은 토큰 획득용일 뿐이다.
  */
 export const GUILD_GATE_ID = process.env.NEXT_PUBLIC_DISCORD_GUILD_ID ?? ''
+
+/**
+ * 디스코드 봇이 발급한 아이디/비밀번호 로그인 + 권한 회수 자동 탈퇴.
+ * ⚠ 봇의 계정 발급 API 와 20261228_bot_accounts.sql 이 모두 준비되기 전에는 켜지 않는다.
+ * 꺼져 있으면 로그인 폼·로그인 API·크론이 모두 비활성이다.
+ */
+export const BOT_ACCOUNTS_ENABLED = process.env.NEXT_PUBLIC_BOT_ACCOUNTS_ENABLED === 'true'

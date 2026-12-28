@@ -4,6 +4,7 @@ import { requireAdmin } from '@/app/lib/isAdmin'
 import { syncOneMember } from '@/lib/sync/syncMember'
 import { doSyncMember } from '@/lib/sync/doSyncMember'
 import { writeSyncLog } from '@/lib/sync/writeSyncLog'
+import { liftWithdrawal } from '@/lib/botAccounts/withdrawals'
 import { memberHasRiotAccount } from '@/lib/members/primaryAccount'
 
 export const dynamic = 'force-dynamic'
@@ -19,7 +20,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   const { data: member, error: findError } = await supabase
     .schema('public')
     .from('members')
-    .select('id, member_name, status')
+    .select('id, member_name, status, user_id')
     .eq('id', memberId)
     .maybeSingle()
 
@@ -31,6 +32,15 @@ export async function POST(_req: Request, ctx: { params: Promise<{ id: string }>
   }
   if (member.status === 'approved') {
     return NextResponse.json({ ok: false, message: '이미 승인된 멤버입니다.' }, { status: 409 })
+  }
+
+  // 자동 탈퇴된 멤버는 로그인 차단부터 푼다. 디스코드 권한이 계속 없으면 크론이 다시 탈퇴시킨다.
+  if (member.status === 'withdrawn') {
+    try {
+      await liftWithdrawal(member.id, member.user_id)
+    } catch (e) {
+      return NextResponse.json({ ok: false, message: e instanceof Error ? e.message : '탈퇴 해제에 실패했습니다.' }, { status: 500 })
+    }
   }
 
   const { error: updateError } = await supabase

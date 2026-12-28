@@ -71,9 +71,10 @@ const STATUS_BADGE: Record<MemberStatus, { label: string; cls: string }> = {
   pending: { label: '대기', cls: BADGE.warn },
   approved: { label: '승인', cls: BADGE.ok },
   rejected: { label: '거절', cls: BADGE.danger },
+  withdrawn: { label: '탈퇴', cls: BADGE.neutral },
 }
 
-const TABS: [Tab, string][] = [['all', '전체'], ['pending', '대기'], ['approved', '승인'], ['rejected', '거절']]
+const TABS: [Tab, string][] = [['all', '전체'], ['pending', '대기'], ['approved', '승인'], ['rejected', '거절'], ['withdrawn', '탈퇴']]
 
 const DELETE_WARNING = [
   '랭크 히스토리 그래프',
@@ -389,6 +390,7 @@ export default function AdminMemberControlPage() {
       () => ({
         approved: members.filter((m) => m.status === 'approved').length,
         rejected: members.filter((m) => m.status === 'rejected').length,
+        withdrawn: members.filter((m) => m.status === 'withdrawn').length,
       }),
       [members],
   )
@@ -397,6 +399,7 @@ export default function AdminMemberControlPage() {
     pending: pendingCount,
     approved: statusCounts.approved,
     rejected: statusCounts.rejected,
+    withdrawn: statusCounts.withdrawn,
   }
 
   const visibleMembers = useMemo(() => {
@@ -421,7 +424,7 @@ export default function AdminMemberControlPage() {
   const pageMembers = visibleMembers.slice((safePage - 1) * ADMIN_PAGE_SIZE, safePage * ADMIN_PAGE_SIZE)
 
   const menuItems = (m: MemberListItem): RowMenuItem[] => [
-    ...(m.status === 'rejected'
+    ...(m.status === 'rejected' || m.status === 'withdrawn'
         ? [{ label: '다시 승인', onSelect: () => { handleApprove(m) }, disabled: busyId === m.id }]
         : []),
     { label: '계정 관리', onSelect: () => setAccountsTarget(m) },

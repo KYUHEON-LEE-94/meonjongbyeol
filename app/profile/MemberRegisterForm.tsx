@@ -15,6 +15,8 @@ type AccountKind = 'riot' | 'steam'
 type Props = {
     /** 등록 성공 시 서버 메시지와 함께 호출한다. 다음 화면 전환은 호출자가 정한다. */
     onRegistered: (message: string) => void
+    /** 봇이 계정을 발급한 승인 멤버의 현재 이름. 있으면 '신청' 대신 '계정 등록'으로 안내한다. */
+    setupName?: string
 }
 
 const KIND_META: Record<AccountKind, { title: string; desc: string }> = {
@@ -27,11 +29,11 @@ const KIND_META: Record<AccountKind, { title: string; desc: string }> = {
  * 선택한 쪽은 필수 입력, 다른 쪽은 '선택 입력'으로 접어 둔다.
  * 최종 판정은 서버(POST /api/me/member)가 한다 — 여기의 비활성화는 UX 용이다.
  */
-export default function MemberRegisterForm({ onRegistered }: Props) {
+export default function MemberRegisterForm({ onRegistered, setupName }: Props) {
     const [kind, setKind] = useState<AccountKind>('riot')
     const [otherOpen, setOtherOpen] = useState(false)
 
-    const [memberName, setMemberName] = useState('')
+    const [memberName, setMemberName] = useState(setupName ?? '')
     const [riotGameName, setRiotGameName] = useState('')
     const [riotTagline, setRiotTagline] = useState('')
     const [steamInput, setSteamInput] = useState('')
@@ -135,9 +137,11 @@ export default function MemberRegisterForm({ onRegistered }: Props) {
 
     return (
         <section className={`${CARD} p-6`}>
-            <h2 className={H2}>멤버 등록 신청</h2>
+            <h2 className={H2}>{setupName ? '롤 · 스팀 계정 등록' : '멤버 등록 신청'}</h2>
             <p className={`mt-1 ${MUTED}`}>
-                라이엇 ID 또는 스팀 계정 중 하나는 꼭 필요해요. 관리자 승인 후 이용할 수 있어요.
+                {setupName
+                    ? '둘 중 하나만 등록해도 돼요. 등록하면 바로 이용할 수 있어요.'
+                    : '라이엇 ID 또는 스팀 계정 중 하나는 꼭 필요해요. 관리자 승인 후 이용할 수 있어요.'}
             </p>
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-6">
@@ -222,7 +226,7 @@ export default function MemberRegisterForm({ onRegistered }: Props) {
                 )}
 
                 <button type="submit" disabled={!canSubmit} className={`${BTN_PRIMARY} w-full`}>
-                    {loading ? '처리 중...' : '등록 신청하기'}
+                    {loading ? '처리 중...' : setupName ? '계정 등록하기' : '등록 신청하기'}
                 </button>
             </form>
 

@@ -6,7 +6,8 @@ export type Json =
   | { [key: string]: Json | undefined }
   | Json[]
 
-export type MemberStatus = 'pending' | 'approved' | 'rejected'
+/** 'withdrawn' = 디스코드 권한이 없어 자동 탈퇴(20261228). 기록은 남고 이용만 막힌다. */
+export type MemberStatus = 'pending' | 'approved' | 'rejected' | 'withdrawn'
 export type CalendarEventType = 'birthday' | 'anniversary' | 'event'
 export type CalendarEventRecurrence = 'none' | 'yearly'
 
