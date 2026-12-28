@@ -25,6 +25,8 @@ function safeImage(value: unknown): string | null {
 }
 
 function parseDeal(raw: RawItem, nowSeconds: number): SteamFeaturedDeal | null {
+  // 이 피드에는 앱(0) 외에 패키지·번들도 섞인다. /app 링크로 연결할 수 있는 항목만 받는다.
+  if (raw.type !== 0) return null
   const appid = raw.id
   const name = raw.name
   const discountPercent = raw.discount_percent
@@ -46,10 +48,15 @@ export async function fetchSteamFeaturedDeals(): Promise<SteamFeaturedDeal[] | n
     const root = payload as Record<string, unknown>
     const nowSeconds = Math.floor(Date.now() / 1000)
     const unique = new Map<number, SteamFeaturedDeal>()
-    for (const raw of [...asItems(root.specials), ...asItems(root.cat_dailydeal)]) {
-      const deal = parseDeal(raw, nowSeconds)
-      if (deal && !unique.has(deal.appid)) unique.set(deal.appid, deal)
+    const categories = [root.specials, root.cat_dailydeal, ...Object.entries(root)
+      .filter(([key]) => key !== 'specials' && key !== 'cat_dailydeal')
+      .map(([, value]) => value)]
+    for (const category of categories) {
+      for (const raw of asItems(category)) {
+        const deal = parseDeal(raw, nowSeconds)
+        if (deal && !unique.has(deal.appid)) unique.set(deal.appid, deal)
+      }
     }
-    return [...unique.values()].sort((a, b) => b.discountPercent - a.discountPercent || a.finalPrice - b.finalPrice).slice(0, 10)
+    return [...unique.values()].sort((a, b) => b.discountPercent - a.discountPercent || a.finalPrice - b.finalPrice)
   } catch { return null }
 }
