@@ -3,7 +3,7 @@ import { createRouteClient } from '@/lib/supabase/route'
 import { supabaseService } from '@/lib/supabase/service'
 import { getDiscordAvatarUrl, getDiscordId, sanitizeNextPath } from '@/lib/auth/discord'
 import { BOT_ACCOUNTS_ENABLED, GUILD_GATE_ID } from '@/lib/constants/features'
-import { findMemberNeedingSetup } from '@/lib/botAccounts/member'
+import { adoptDiscordLogin, findMemberNeedingSetup } from '@/lib/botAccounts/member'
 import { isMissingColumnError } from '@/lib/db/pgErrors'
 import type { User } from '@supabase/supabase-js'
 import { claimDailyLogin } from '@/lib/points/claims'
@@ -177,13 +177,12 @@ export async function GET(request: Request) {
 
         const discordId = getDiscordId(data.user)
 
-        // 봇이 먼저 계정을 발급한 멤버는 다른 user_id 에 연결돼 있다. 빈 계정으로 들여보내지 않고 안내한다.
+        // 봇 아이디로 먼저 들어온 멤버라면 같은 사람(discord_id)이므로 이 로그인을 같은 멤버에 연결한다.
         if (BOT_ACCOUNTS_ENABLED && discordId) {
-            const { data: owned } = await supabaseService.schema('public')
-                .from('members').select('user_id').eq('discord_id', discordId).maybeSingle()
-            if (owned?.user_id && owned.user_id !== data.user.id) {
+            const adopted = await adoptDiscordLogin(discordId, data.user.id)
+            if (!adopted.ok) {
                 await supabase.auth.signOut()
-                const message = '디스코드 봇이 발급한 아이디로 로그인해주세요.'
+                const message = adopted.message
                 return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(message)}`, origin))
             }
         }

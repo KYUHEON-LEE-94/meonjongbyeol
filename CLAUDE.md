@@ -640,7 +640,7 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
 
 ## 봇 발급 계정 로그인 · 권한 회수 자동 탈퇴 (`lib/botAccounts/`)
 
-⚠ **봇의 계정 발급 API 가 나오기 전까지 main 에 병합·배포하지 않는다**(브랜치 `feat/bot-accounts`). 플래그 `NEXT_PUBLIC_BOT_ACCOUNTS_ENABLED`가
+⚠ **코드는 배포돼 있지만 플래그로 꺼 둔 상태다.** 운영 봇에 계정 API 가 배포되고 `?dry=1` 탈퇴 명단을 확인한 뒤에만 켠다. 플래그 `NEXT_PUBLIC_BOT_ACCOUNTS_ENABLED`가
 꺼져 있으면 로그인 폼·API·크론이 모두 비활성이다. 마이그레이션: `scripts/sql/20261228_bot_accounts.sql`.
 
 - **흐름:** 관리자가 디스코드 권한 부여 → 봇이 계정 발급(본인에게만 표시) → `GET /api/cron/sync-bot-accounts`(5분, Bearer)가 받아 승인 멤버로 등록 → `/login` 아이디·비밀번호.
@@ -650,6 +650,8 @@ URL 쿼리 파라미터(`?api_key=`)로 전송하지 않는다 — 서버 로그
   `password_updated_at`이 바뀌면 기존 세션을 모두 끊는다. `password_hash` null = 아직 비밀번호를 받지 않음(로그인 불가).
 - **비밀번호는 `bot_accounts`에만 두고 서버가 직접 비교한다.** Supabase Auth 는 기존 유저의 `password_hash` 갱신을 무시하기 때문이다.
   확인 후 `generateLink` → `verifyOtp`로 **`members.user_id`의 기존 auth 유저** 세션을 연다 — 디스코드로 쓰던 멤버도 같은 계정·기록을 쓴다. 메일은 발송되지 않는다.
+- **두 로그인은 항상 한 계정이다(기준 `discord_id`).** 봇 아이디로 먼저 들어온 멤버가 디스코드로 로그인하면 콜백의 `adoptDiscordLogin()`이
+  `members.user_id`를 디스코드 유저로 옮기고 봇이 만든 로그인 유저(`app_metadata.account_source='discord_bot'`)를 지운다. 다른 디스코드 유저에 연결된 행은 옮기지 않는다.
 - **탈퇴 = `members.status='withdrawn'` + auth ban.** 행·포인트·내전 기록은 지우지 않는다. 서버를 나갔거나 역할 0개가 30분 이어진 **approved** 멤버만 대상이고,
   관리자(admins)와 pending 은 제외. 봇이 값을 안 주면(unknown) 아무도 탈퇴시키지 않는다. 권한이 돌아오면 자동 복구, 관리자 '다시 승인'도 가능.
   `?dry=1`은 DB 변경 없이 대상 이름만 돌려준다 — **켜기 전에 반드시 먼저 확인한다.**
