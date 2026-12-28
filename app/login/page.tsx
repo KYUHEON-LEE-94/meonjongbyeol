@@ -24,6 +24,39 @@ const LOGIN_FEATURES: { title: string; desc: string; path: string }[] = [
   { title: '포인트 · 꾸미기', desc: '출석 · 프레임 · 배경', path: 'M5 3l1.5 4L11 8.5 6.5 10 5 14l-1.5-4L-1 8.5 3.5 7 5 3zm12 5l1 2.5L20.5 12 18 13l-1 2.5L16 13l-2.5-1 2.5-1 1-2.5z' },
 ]
 
+/**
+ * 디스코드 로그인으로 받는 정보 고지. ⚠ 실제 동작과 반드시 일치해야 한다 —
+ * OAuth 스코프(email·identify, 게이트 ON 이면 guilds)나 저장 항목을 바꾸면 여기도 함께 고친다.
+ * 이메일은 Supabase Auth 가 기본 요청하는 스코프라 앱 코드에서 뺄 수 없다(앱은 읽지 않는다).
+ */
+const DISCORD_DATA_ITEMS: { label: string; desc: string }[] = [
+  { label: '디스코드 ID · 이름 · 프로필 사진', desc: '본인 확인과 프로필 표시에 쓰고, 저장해요.' },
+  { label: '이메일', desc: '로그인할 때 함께 전달돼 로그인 계정에 저장돼요. 다른 멤버에게 보여주거나 메일을 보내지 않아요.' },
+  ...(GUILD_GATE_ID
+    ? [{ label: '참여 중인 서버 목록', desc: '먼종별 서버 멤버인지 한 번 확인만 하고, 저장하지 않아요.' }]
+    : []),
+]
+
+function DiscordDataNotice() {
+  return (
+      <section aria-labelledby="discord-data-title" className="mt-5 rounded-2xl border border-line bg-surface-2 p-4">
+        <h3 id="discord-data-title" className="text-sm font-black text-fg">디스코드에서 받는 정보</h3>
+        <dl className="mt-3 space-y-2.5">
+          {DISCORD_DATA_ITEMS.map((item) => (
+              <div key={item.label}>
+                <dt className="text-xs font-bold text-fg">{item.label}</dt>
+                <dd className="mt-0.5 text-xs leading-relaxed text-muted">{item.desc}</dd>
+              </div>
+          ))}
+        </dl>
+        <p className="mt-3 border-t border-line pt-3 text-xs leading-relaxed text-muted">
+          <strong className="font-bold text-fg">비밀번호, DM, 친구 목록은 받지 않아요.</strong>{' '}
+          서버에서의 음성 참여 시간과 메시지 수는 로그인과 별개로 디스코드 봇이 집계해요.
+        </p>
+      </section>
+  )
+}
+
 function FeatureIcon({ path }: { path: string }) {
   return (
       <svg className="h-4 w-4 text-brand-ink" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -120,6 +153,8 @@ function LoginInner() {
                   </li>
               ))}
             </ul>
+
+            <DiscordDataNotice />
 
             {displayError && (
                 <div className={`${ALERT.error} mt-5`}>
