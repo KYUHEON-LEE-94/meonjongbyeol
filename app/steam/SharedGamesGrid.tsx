@@ -2,6 +2,8 @@
 
 import { useState } from 'react'
 import Image from 'next/image'
+import Link from 'next/link'
+import { steamRecruitHref } from '@/lib/customGames/createLink'
 import SteamThumb from '@/app/steam/SteamThumb'
 import EmptyState from '@/app/components/ui/EmptyState'
 import { BTN_NEUTRAL, CARD_HOVER } from '@/lib/ui/styles'
@@ -54,6 +56,13 @@ export default function SharedGamesGrid({ games }: { games: SharedGameCard[] }) 
                 <AvatarStack owners={game.owners} />
                 <span className="shrink-0 text-xs font-bold text-brand-ink">{game.owners.length}명 보유</span>
               </div>
+              <Link
+                href={steamRecruitHref(game.appid, game.name)}
+                aria-label={`${game.name} 내전 모집하기`}
+                className={`${BTN_NEUTRAL} mt-3 w-full`}
+              >
+                모집하기
+              </Link>
             </div>
           </li>
         ))}

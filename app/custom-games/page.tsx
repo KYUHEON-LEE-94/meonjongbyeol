@@ -7,8 +7,10 @@ import Link from 'next/link'
 import SteamThumb from '@/app/steam/SteamThumb'
 import { Spinner } from '@/app/components/Spinner'
 import SteamGamePicker, { type SteamGameSelection } from '@/app/custom-games/_components/SteamGamePicker'
+import { parseSteamRecruitPrefill, type SteamRecruitPrefill } from '@/lib/customGames/createLink'
 import {
   DEFAULT_QUICK_START_MIN,
+  GAME_KIND_LABEL_MAX,
   LOL_CAPACITY,
   LOL_MODES,
   QUICK_START_OPTIONS_MIN,
@@ -100,17 +102,24 @@ const OPEN_CREATE_QUERY = 'new'
  * 이미 /custom-games 에 있을 때 같은 링크를 눌러도 searchParams 변화로 다시 동작한다.
  * useSearchParams 는 정적 프리렌더에서 Suspense 경계가 필요해 별도 컴포넌트로 분리한다.
  */
-function OpenCreateFromQuery({ onOpen }: { onOpen: () => void }) {
+function OpenCreateFromQuery({ onOpen }: { onOpen: (prefill?: SteamRecruitPrefill | null) => void }) {
   const searchParams = useSearchParams()
   const router = useRouter()
   const onOpenRef = useRef(onOpen)
+  const handledQueryRef = useRef<string | null>(null)
   useEffect(() => { onOpenRef.current = onOpen })
-  const shouldOpen = searchParams.get(OPEN_CREATE_QUERY) === '1'
+  const queryText = searchParams.toString()
   useEffect(() => {
-    if (!shouldOpen) return
-    onOpenRef.current()
+    const query = new URLSearchParams(queryText)
+    if (query.get(OPEN_CREATE_QUERY) !== '1') {
+      handledQueryRef.current = null
+      return
+    }
+    if (handledQueryRef.current === queryText) return
+    handledQueryRef.current = queryText
+    onOpenRef.current(parseSteamRecruitPrefill(query))
     router.replace('/custom-games', { scroll: false })
-  }, [shouldOpen, router])
+  }, [queryText, router])
   return null
 }
 
@@ -130,6 +139,7 @@ export default function CustomGamesPage() {
   const [gameKind, setGameKind] = useState<CreatableGameKind>('lol')
   const [kindLabel, setKindLabel] = useState('')
   const [steamGame, setSteamGame] = useState<SteamGameSelection>({ label: '', appId: null })
+  const [steamNameShortened, setSteamNameShortened] = useState(false)
   const [lolMode, setLolMode] = useState<LolMode>('rift')
   const [quickMode, setQuickMode] = useState(false)
   const [quickStartMin, setQuickStartMin] = useState<QuickStartMin>(DEFAULT_QUICK_START_MIN)
@@ -224,14 +234,15 @@ export default function CustomGamesPage() {
   const isLol = gameKind === 'lol'
   const effectiveCapacity = isLol ? LOL_CAPACITY : capacityInput
 
-  const handleOpenModal = () => {
+  const handleOpenModal = (prefill?: SteamRecruitPrefill | null) => {
     setTitleInput('')
     setDateInput(todayKstDate())
     setTimeInput('21:00')
     setCapacityInput(8)
-    setGameKind('lol')
+    setGameKind(prefill ? 'steam' : 'lol')
     setKindLabel('')
-    setSteamGame({ label: '', appId: null })
+    setSteamGame(prefill ? { label: prefill.label, appId: prefill.appId } : { label: '', appId: null })
+    setSteamNameShortened(prefill?.nameShortened ?? false)
     setLolMode('rift')
     setQuickMode(false)
     setQuickStartMin(DEFAULT_QUICK_START_MIN)
@@ -339,7 +350,7 @@ export default function CustomGamesPage() {
             !loading && recruitingCount > 0 ? ` · 모집 중 ${recruitingCount}건` : ''
           }`}
           action={
-            <button type="button" onClick={handleOpenModal} className={BTN_ON_HERO}>
+            <button type="button" onClick={() => handleOpenModal()} className={BTN_ON_HERO}>
               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" strokeWidth={2.5} strokeLinecap="round" aria-hidden="true">
                 <path d="M12 4v16m8-8H4" />
               </svg>
@@ -650,7 +661,12 @@ export default function CustomGamesPage() {
                 />
               )}
               {gameKind === 'steam' && !migrationRequired && (
-                <SteamGamePicker value={steamGame} onChange={setSteamGame} disabled={creating} />
+                <>
+                  <SteamGamePicker value={steamGame} onChange={(value) => { setSteamGame(value); setSteamNameShortened(false) }} disabled={creating} />
+                  {steamNameShortened && (
+                    <p className="mt-2 text-xs text-muted">게임 이름은 {GAME_KIND_LABEL_MAX}자까지 저장되어 줄여 표시했습니다.</p>
+                  )}
+                </>
               )}
               {isLol && (
                 <div className="mt-2">

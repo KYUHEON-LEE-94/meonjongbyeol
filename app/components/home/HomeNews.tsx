@@ -59,7 +59,7 @@ export default function HomeNews({ lolPatchNotes, deals }: { lolPatchNotes: Home
       </div>
       <div id={`${idPrefix}-steam-panel`} role="tabpanel" aria-labelledby={`${idPrefix}-steam-tab`} hidden={activeTab !== 'steam'} className="flex flex-1 flex-col">
         {deals === null ? <p className="rounded-xl border border-line bg-surface-2 px-4 py-5 text-sm text-subtle">할인 스냅샷을 준비 중입니다. 다음 자동 갱신 후 표시됩니다.</p> : deals.length === 0 ? <p className="rounded-xl border border-line bg-surface-2 px-4 py-5 text-sm text-subtle">현재 표시할 할인 품목이 없습니다.</p> : <ul className="space-y-2">{deals.slice(0, 4).map((deal) => <li key={deal.appid}><a href={`https://store.steampowered.com/app/${deal.appid}/?cc=kr&l=koreana`} target="_blank" rel="noreferrer" className="flex min-h-12 items-center justify-between gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 transition-colors hover:border-line-strong"><span className="min-w-0 truncate text-sm font-bold text-fg">{deal.name}</span><span className="shrink-0 text-right"><strong className="text-xs font-black text-ok-ink">-{deal.discountPercent}%</strong><span className="ml-2 text-xs font-black text-fg">{formatSteamMoney(deal.finalPrice)}</span></span></a></li>)}</ul>}
-        <Link href="/steam" className="mt-4 inline-flex min-h-10 items-center text-xs font-black text-brand-ink hover:underline xl:mt-auto">Steam 할인 전체 보기 →</Link>
+        <Link href="/steam#deals" className="mt-4 inline-flex min-h-10 items-center text-xs font-black text-brand-ink hover:underline xl:mt-auto">Steam 할인 전체 보기 →</Link>
       </div>
     </div>
   </section>
