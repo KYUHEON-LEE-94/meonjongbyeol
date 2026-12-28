@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server'
 import { createRouteClient } from '@/lib/supabase/route'
 import { supabaseService } from '@/lib/supabase/service'
 import { getDiscordAvatarUrl, getDiscordId, sanitizeNextPath } from '@/lib/auth/discord'
-import { GUILD_GATE_ID } from '@/lib/constants/features'
+import { BOT_ACCOUNTS_ENABLED, GUILD_GATE_ID } from '@/lib/constants/features'
+import { findMemberNeedingSetup } from '@/lib/botAccounts/member'
 import { isMissingColumnError } from '@/lib/db/pgErrors'
 import type { User } from '@supabase/supabase-js'
 import { claimDailyLogin } from '@/lib/points/claims'
@@ -176,6 +177,17 @@ export async function GET(request: Request) {
 
         const discordId = getDiscordId(data.user)
 
+        // 봇이 먼저 계정을 발급한 멤버는 다른 user_id 에 연결돼 있다. 빈 계정으로 들여보내지 않고 안내한다.
+        if (BOT_ACCOUNTS_ENABLED && discordId) {
+            const { data: owned } = await supabaseService.schema('public')
+                .from('members').select('user_id').eq('discord_id', discordId).maybeSingle()
+            if (owned?.user_id && owned.user_id !== data.user.id) {
+                await supabase.auth.signOut()
+                const message = '디스코드 봇이 발급한 아이디로 로그인해주세요.'
+                return NextResponse.redirect(new URL(`/login?error=${encodeURIComponent(message)}`, origin))
+            }
+        }
+
         // 미등록 사용자도 로그인 자체는 성공해야 하므로 연결 실패는 로그만 남긴다.
         if (discordId) {
             await linkDiscordAccount('members', discordId, data.user)
@@ -195,7 +207,8 @@ export async function GET(request: Request) {
         // 최초 로그인(= 미등록)이면 온보딩으로 유도한다.
         // 단, next 가 특정 경로를 명시하면(예: /admin 을 거쳐 로그인) 그 의도를 존중한다.
         // 기본값('/') 이거나 온보딩 자체를 가리킬 때만 온보딩으로 보낸다.
-        if ((next === '/' || next === '/onboarding') && !(await isRegisteredMember(data.user))) {
+        if ((next === '/' || next === '/onboarding') &&
+            (!(await isRegisteredMember(data.user)) || (await findMemberNeedingSetup(data.user.id)))) {
             return NextResponse.redirect(new URL('/onboarding', origin))
         }
 

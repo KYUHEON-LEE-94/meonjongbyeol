@@ -1,3 +1,4 @@
+import { isBotIssuedMember } from '@/lib/botAccounts/member'
 import { NextResponse } from 'next/server'
 import { revalidatePath } from 'next/cache'
 import { createRouteClient } from '@/lib/supabase/route'
@@ -175,6 +176,13 @@ function revalidateMemberPages() {
 }
 
 /** 스팀 단계가 실패해도 멤버 행이 유효(라이엇 보유)한 경우 — 등록은 유지하고 경고만 덧붙인다. */
+function withdrawnResponse() {
+  return NextResponse.json(
+    { ok: false, message: '디스코드 권한이 없어 탈퇴 처리된 계정이에요. 권한을 다시 받거나 관리자에게 문의해주세요.' },
+    { status: 403 },
+  )
+}
+
 function withSteamWarning(message: string, steamWarning: string | null): string {
   return steamWarning ? `${message} (스팀 연결은 실패했어요: ${steamWarning})` : message
 }
@@ -229,6 +237,8 @@ export async function POST(req: Request) {
 
   // ── 기존 멤버(본인 행) 수정 ───────────────────────────────────────────
   if (existing) {
+    // 다시 신청해서 탈퇴를 되돌리는 경로를 막는다.
+    if (existing.status === 'withdrawn') return withdrawnResponse()
     const existingHasRiot = Boolean(existing.riot_game_name)
     if (!riot) {
       // 라이엇을 가진 멤버의 수정 폼은 항상 대표 라이엇 ID를 보낸다(종전 동작 유지).
@@ -256,7 +266,10 @@ export async function POST(req: Request) {
     // 스팀만 있던 멤버가 라이엇을 처음 추가하는 것도 "공개 노출값 변경"이라 같은 재승인 정책을 탄다.
     const backToPending =
       existing.status !== 'approved' ||
-      (riotIdChanged && REQUIRE_REAPPROVAL_ON_RIOT_ID_CHANGE)
+      (riotIdChanged &&
+        REQUIRE_REAPPROVAL_ON_RIOT_ID_CHANGE &&
+        // 봇 발급 멤버의 첫 라이엇 등록은 재승인하지 않는다(권한 부여 = 승인).
+        !(!existingHasRiot && (await isBotIssuedMember(existing.id))))
 
     const { error: updateError } = await supabaseService
       .schema('public')
@@ -316,7 +329,7 @@ export async function POST(req: Request) {
     const { data: discordRow } = await supabaseService
       .schema('public')
       .from('members')
-      .select('id, user_id, riot_game_name, riot_tagline')
+      .select('id, user_id, riot_game_name, riot_tagline, status')
       .eq('discord_id', discordId)
       .maybeSingle()
 
@@ -328,6 +341,7 @@ export async function POST(req: Request) {
     }
 
     if (discordRow) {
+      if (discordRow.status === 'withdrawn') return withdrawnResponse()
       if (
         riot &&
         !isSameRiotId(riot, discordRow) &&
@@ -407,6 +421,7 @@ export async function POST(req: Request) {
       //  로그인할 때마다 랭킹에서 사라졌다 돌아오는 혼란이 생긴다)
       // 그 외(pending·rejected·신규)는 종전대로 관리자 승인을 거친다.
       const keepApproved = takeover.row.status === 'approved'
+      if (takeover.row.status === 'withdrawn') return withdrawnResponse()
 
       const { data: claimed, error: claimError } = await supabaseService
         .schema('public')

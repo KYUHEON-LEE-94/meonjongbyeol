@@ -53,7 +53,7 @@ export async function loadAdminTarget(memberId: string): Promise<AdminTarget> {
  * 실패는 롤백하지 않고 경고 문자열로만 돌려준다. skipped(in_progress)는 실패가 아니다.
  */
 export async function syncAfterAdminChange(member: AdminTargetMember): Promise<string | null> {
-  if (member.status === 'rejected') return null
+  if (member.status === 'rejected' || member.status === 'withdrawn') return null
 
   const t0 = Date.now()
   try {

@@ -60,7 +60,7 @@ async function loadAccountsByMember(memberIds: string[]): Promise<Map<string, Ac
   return byMember
 }
 
-const ALLOWED_STATUS = new Set<MemberStatus>(['pending', 'approved', 'rejected'])
+const ALLOWED_STATUS = new Set<MemberStatus>(['pending', 'approved', 'rejected', 'withdrawn'])
 
 export async function GET(req: Request) {
   const { ok, supabase } = await requireAdmin()

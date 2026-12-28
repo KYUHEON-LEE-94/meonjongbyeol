@@ -44,6 +44,7 @@ const STATUS_BADGE: Record<MemberStatus, { label: string; cls: string }> = {
     pending: { label: '승인 대기 중', cls: 'bg-warn/10 text-warn-ink ring-warn/30' },
     approved: { label: '승인 완료', cls: 'bg-ok/10 text-ok-ink ring-ok/30' },
     rejected: { label: '거절됨', cls: 'bg-danger/10 text-danger-ink ring-danger/30' },
+    withdrawn: { label: '탈퇴 처리됨', cls: 'bg-surface-2 text-muted ring-line' },
 }
 
 export default function MemberSelfForm({

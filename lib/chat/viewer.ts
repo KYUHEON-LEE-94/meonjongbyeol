@@ -42,7 +42,7 @@ export async function getChatViewer(): Promise<ChatViewer> {
   if (!row) return { kind: 'ok', state: 'not_member', member: null }
 
   const state: ChatState =
-    row.status === 'approved' ? 'ready' : row.status === 'rejected' ? 'rejected' : 'pending'
+    row.status === 'approved' ? 'ready' : row.status === 'rejected' || row.status === 'withdrawn' ? 'rejected' : 'pending'
   if (state !== 'ready') return { kind: 'ok', state, member: null }
 
   const name = [...(row.member_name ?? '').trim()].slice(0, CHAT_NAME_MAX).join('') || '멤버'
